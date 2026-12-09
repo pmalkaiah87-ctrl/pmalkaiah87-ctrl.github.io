@@ -149,5 +149,5 @@ window.TD_SEED = {
       ]
     },
 
-      ].concat(window.TD_BEDS || [])
+      ].concat(window.TD_BEDS || [], window.TD_CATALOG || [])
 };

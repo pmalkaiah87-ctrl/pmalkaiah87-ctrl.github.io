@@ -76,7 +76,7 @@
         '</a>';
     }).join('');
 
-    return '<div class="page-head"><div><h1>产品库</h1><p class="sub">先拆结构，再定材料，最后按档位出选配。当前覆盖：巴西市场的走步机、动感单车、铁架床。</p></div>' +
+    return '<div class="page-head"><div><h1>产品库</h1><p class="sub">先拆结构，再定材料，最后按档位出选配。当前覆盖：巴西市场的走步机、动感单车、铁架床、置物架。</p></div>' +
       '<div class="actions"><button class="btn primary" data-action="new-product">+ 新增产品</button><button class="btn ghost" data-action="reset-demo">恢复示例数据</button></div></div>' +
       '<div class="filter-bar">' + chips + '<span class="spacer"></span><span class="muted small">数据存本地浏览器；可用右上角导出备份</span></div>' +
       (list.length ? '<div class="product-grid">' + cards + '</div>' :

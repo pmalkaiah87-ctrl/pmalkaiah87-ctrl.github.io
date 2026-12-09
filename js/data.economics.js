@@ -50,6 +50,7 @@
       'honeycomb': { pricePerKg: 6, density: 0.1 },
       'paper': { pricePerKg: 6, density: 0.8 },
       'pcb': { pricePerKg: 250, density: 1.9 },
+      'battery': { pricePerKg: 30, density: 2.2 },
       'hall-sensor': { pricePerKg: 800, density: 1.8 },
       'magnet-nd': { pricePerKg: 400, density: 7.5 },
       'silicone-oil': { pricePerKg: 35, density: 1.0 }

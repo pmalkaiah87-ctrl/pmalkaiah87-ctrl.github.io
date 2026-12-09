@@ -1,4 +1,4 @@
-/* 鎷嗚В鍙?路 鏍峰紡 */
+/* 拆解台 · 样式 */
 *, *::before, *::after { box-sizing: border-box; }
 
 :root {
@@ -43,7 +43,7 @@ button { font: inherit; cursor: pointer; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 
-/* ---------- 椤舵爮 ---------- */
+/* ---------- 顶栏 ---------- */
 .topbar {
   position: sticky;
   top: 0;
@@ -79,7 +79,7 @@ button { font: inherit; cursor: pointer; }
 .tabs a.on { color: var(--ink); background: #efece5; }
 .top-actions { display: flex; gap: 8px; }
 
-/* ---------- 鎸夐挳 ---------- */
+/* ---------- 按钮 ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -105,7 +105,7 @@ button { font: inherit; cursor: pointer; }
 .btn.danger:hover { background: #fef2f2; border-color: #fecaca; }
 .btn.small { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
 
-/* ---------- 鏍囩 ---------- */
+/* ---------- 标签 ---------- */
 .chip {
   display: inline-flex;
   align-items: center;
@@ -134,7 +134,7 @@ button { font: inherit; cursor: pointer; }
 .chip.filter:hover { border-color: #d1d5db; color: var(--ink); }
 .chip.filter.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 
-/* ---------- 椤甸潰楠ㄦ灦 ---------- */
+/* ---------- 页面骨架 ---------- */
 main#app {
   max-width: 1280px;
   margin: 0 auto;
@@ -191,7 +191,7 @@ main#app {
 }
 .panel-head h3 { margin: 0; }
 
-/* ---------- 浜у搧搴?---------- */
+/* ---------- 产品库 ---------- */
 .product-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -238,7 +238,7 @@ main#app {
 }
 .card-foot .arrow { margin-left: auto; color: var(--accent); font-weight: 700; font-size: 14px; }
 
-/* ---------- 浜у搧璇︽儏 ---------- */
+/* ---------- 产品详情 ---------- */
 .info-grid {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
@@ -274,7 +274,7 @@ main#app {
 }
 .tree-hint { margin-top: 10px; }
 
-/* ---------- 鎷嗚В鏍?---------- */
+/* ---------- 拆解树 ---------- */
 .tree { display: flex; flex-direction: column; gap: 2px; }
 .tree-row {
   display: flex;
@@ -315,7 +315,7 @@ main#app {
 }
 .mat-name.empty { color: var(--na); font-style: italic; }
 
-/* ---------- 鍖归厤鍒?---------- */
+/* ---------- 匹配分 ---------- */
 .score-chip {
   flex: none;
   min-width: 34px;
@@ -338,7 +338,7 @@ main#app {
   font-weight: 500;
 }
 
-/* ---------- 绌虹姸鎬?---------- */
+/* ---------- 空状态 ---------- */
 .empty {
   padding: 28px;
   text-align: center;
@@ -363,7 +363,7 @@ main#app {
   color: var(--muted);
 }
 
-/* ---------- 琛ㄥ崟 ---------- */
+/* ---------- 表单 ---------- */
 .form { display: flex; flex-direction: column; gap: 11px; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
 .field > span, .lbl { color: var(--muted); font-weight: 600; font-size: 12px; }
@@ -395,7 +395,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
 }
 .form-actions .btn.danger { margin-left: auto; }
 
-/* ---------- 閮ㄤ欢璇︽儏 ---------- */
+/* ---------- 部件详情 ---------- */
 .req-row {
   display: grid;
   grid-template-columns: 58px 1fr 26px;
@@ -443,7 +443,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
 .alt b { color: var(--accent); }
 .alt.on { border-color: var(--accent); background: #fff7f2; }
 
-/* ---------- 鏉愭枡搴?---------- */
+/* ---------- 材料库 ---------- */
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table th {
   text-align: left;
@@ -475,7 +475,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
   background: var(--accent);
 }
 
-/* ---------- 閫夐厤宸ュ潑 ---------- */
+/* ---------- 选配工坊 ---------- */
 .controls { margin-bottom: 18px; padding: 20px; }
 .control-grid {
   display: grid;
@@ -574,7 +574,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
 .assume-box summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .assume-box ul { margin: 8px 0 0; padding-left: 16px; }
 
-/* ---------- 鎶ュ憡 ---------- */
+/* ---------- 报告 ---------- */
 .report-wrap {
   background: #fff;
   border: 1px solid var(--line);
@@ -590,7 +590,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
   border: 0;
 }
 
-/* ---------- 鏉愭枡鎶藉眽 ---------- */
+/* ---------- 材料抽屉 ---------- */
 .drawer {
   position: fixed;
   inset: 0;
@@ -649,7 +649,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
 .two-col li { font-size: 12.5px; color: #4b5563; line-height: 1.6; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* ---------- 寮圭獥 ---------- */
+/* ---------- 弹窗 ---------- */
 .modal {
   position: fixed;
   inset: 0;
@@ -699,7 +699,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-/* ---------- 鍝嶅簲寮?---------- */
+/* ---------- 响应式 ---------- */
 @media (max-width: 1100px) {
   .workspace { grid-template-columns: 1fr; }
   .detail-panel { position: static; max-height: none; }
@@ -723,7 +723,7 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
   .drawer-panel { width: 100%; }
 }
 
-/* 鎴愭湰涓庢柟妗堝姣?*/
+/* 成本与方案对比 */
 .scheme-cost { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 4px; padding: 8px 10px; background: #f7f8fa; border-radius: 10px; font-size: 12px; color: var(--muted); }
 .scheme-cost b { font-size: 16px; color: var(--ink); }
 .scheme-cost span { margin-left: auto; color: #b45309; font-weight: 600; }

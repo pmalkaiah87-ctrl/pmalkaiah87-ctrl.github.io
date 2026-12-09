@@ -145,7 +145,7 @@
         const mat = e ? matById[e.materialId] : null;
         const changed = base && e && baseMap[p.id] && baseMap[p.id] !== e.materialId;
         const c = mat ? familyColors(mat) : ['#e5e5e5', '#c8c8c8'];
-        svg += '<rect x="' + (b.x + 10) + '" y="' + (ly - 9) + '" width="11" height="11" rx="3" fill="' + c[1] + '" stroke="#000" stroke-opacity=".12"/>';
+        svg += '<rect class="part-rect" x="' + (b.x + 10) + '" y="' + (ly - 9) + '" width="11" height="11" rx="3" fill="' + c[1] + '" stroke="#000" stroke-opacity=".12"/>';
         if (changed) svg += '<rect x="' + (b.x + 8) + '" y="' + (ly - 11) + '" width="15" height="15" rx="4" fill="none" stroke="#ff6b35" stroke-width="1.6"/>';
         svg += '<text x="' + (b.x + 27) + '" y="' + (ly + 1) + '" font-size="11" fill="#3d434b">' + esc(truncate(p.name, 9)) + '</text>';
         if (mat) {

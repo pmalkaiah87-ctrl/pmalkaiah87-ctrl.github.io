@@ -474,6 +474,16 @@ window.TD_MATERIALS = [
     compliance: 'EMC 与安规需按巴西要求测试；蓝牙模块需 ANATEL 认证。'
   },
   {
+    id: 'battery', name: '干电池（AA）', family: '电子/磁材', costTier: 2, weightFeel: '中',
+    properties: { strength: 2, light: 4, cost: 4, weather: 3, feel: 1, process: 4, eco: 1, safety: 4 },
+    pros: ['即装即用，替换方便', '成本低、供应稳定'],
+    cons: ['有漏液风险', '一次性电池环保性差，运输受限'],
+    processes: ['外购', '包装'],
+    uses: ['遥控器供电', '电子表备用电源'],
+    subs: ['pcb'],
+    compliance: '碱性/锂电池按 UN38.3 与巴西运输要求核实；避免漏液与高温。'
+  },
+  {
     id: 'hall-sensor', name: '霍尔传感器', family: '电子/磁材', costTier: 2, weightFeel: '轻',
     properties: { strength: 1, light: 5, cost: 3, weather: 3, feel: 1, process: 3, eco: 3, safety: 4 },
     pros: ['非接触测速，寿命长', '成本低、体积小'],
