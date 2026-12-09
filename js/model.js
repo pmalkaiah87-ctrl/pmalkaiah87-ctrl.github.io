@@ -172,6 +172,38 @@
     return s.length > n ? s.slice(0, n - 1) + '…' : s;
   }
 
+  /* 配件示意图（按角色/名称画线稿；有上传/URL 图片时改用图片） */
+  function partIllustration(part, w) {
+    const size = w || 96;
+    const name = String((part && part.name) || '');
+    const role = (part && part.role) || '';
+    const s = 'fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"';
+    let body = '';
+    if (/纸箱|包装/.test(name) || role === '包装') {
+      body = '<rect x="24" y="34" width="48" height="30" rx="3" ' + s + '/>' +
+        '<path d="M24 46h48M48 34v30" ' + s + '/><path d="M24 34l6-8h48l-6 8" ' + s + '/>';
+    } else if (/螺丝|螺栓|螺母|紧固|五金/.test(name) || role === '紧固件') {
+      body = '<circle cx="38" cy="50" r="9" ' + s + '/><path d="M47 46l18-13 7 9-18 13z" ' + s + '/>' +
+        '<path d="M60 40l9 6" ' + s + '/>';
+    } else if (/泡棉|海绵|垫|软/.test(name) || role === '软性件') {
+      body = '<rect x="22" y="40" width="52" height="24" rx="12" ' + s + '/>' +
+        '<path d="M34 46c6-6 22-6 28 0" ' + s + '/>';
+    } else if (/电机|马达|滚筒|轮|轴/.test(name)) {
+      body = '<circle cx="42" cy="50" r="15" ' + s + '/><circle cx="42" cy="50" r="5" ' + s + '/>' +
+        '<rect x="58" y="44" width="16" height="12" rx="3" ' + s + '/><path d="M66 44v-6M66 62v-6" ' + s + '/>';
+    } else if (/主板|电子|传感|磁|电池|控制/.test(name) || role === '电子件') {
+      body = '<rect x="26" y="34" width="44" height="30" rx="3" ' + s + '/>' +
+        '<path d="M34 42h10M34 50h10M52 42h10M52 50h10" ' + s + '/>';
+    } else if (/壳|面板|罩|外观|饰|盖/.test(name) || role === '外观件') {
+      body = '<path d="M26 44c10-10 34-10 44 0v20H26z" ' + s + '/>' +
+        '<path d="M34 52h28" ' + s + '/>';
+    } else {
+      body = '<rect x="18" y="43" width="60" height="14" rx="5" ' + s + '/>' +
+        '<path d="M30 50h36M48 50v-10" ' + s + '/>';
+    }
+    return '<svg class="part-illu" width="' + size + '" height="' + Math.round(size * 0.75) + '" viewBox="0 0 96 72" aria-hidden="true">' + body + '</svg>';
+  }
+
   function familyLegend() {
     return Object.keys(FAMILY_COLORS).map(function (f) {
       const c = FAMILY_COLORS[f];
@@ -182,6 +214,7 @@
   window.TDModel = {
     swatchSVG: swatchSVG,
     productModelSVG: productModelSVG,
+    partIllustration: partIllustration,
     familyLegend: familyLegend,
     FAMILY_COLORS: FAMILY_COLORS
   };

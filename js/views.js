@@ -69,6 +69,7 @@
     const cards = list.map(function (p) {
       return '<a class="product-card" href="#/product/' + p.id + '">' +
         '<div class="card-top"><span class="chip cat">' + esc(p.categoryName || p.category) + '</span><span class="chip ghost">' + esc(p.subCategory || '') + '</span></div>' +
+        '<div class="card-thumb">' + (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<span class="thumb-empty">暂无整机图</span>') + '</div>' +
         '<h3>' + esc(p.name) + '</h3>' +
         '<p class="muted clamp2">' + esc(p.positioning || '') + '</p>' +
         '<div class="meta-row"><span>' + esc(p.market || '') + '</span><span>' + esc(p.priceBand || '价格待补充') + '</span></div>' +
@@ -145,6 +146,15 @@
 
     return '<div class="panel-head"><h3>部件详情</h3><span class="chip ghost">' + esc(part.role) + '</span></div>' +
       '<form class="form" data-form="part">' +
+      '<div class="part-media">' +
+      (part.image ? '<img class="part-photo" src="' + esc(part.image) + '" alt="">' : (window.TDModel ? window.TDModel.partIllustration(part, 88) : '')) +
+      '<div class="part-media-side">' +
+      '<label class="field"><span>示例图链接</span><div class="inline-field"><input id="part-image-url" placeholder="https://…" value="' + esc(part.image && part.image.indexOf('data:') === 0 ? '' : (part.image || '')) + '">' +
+      '<button type="button" class="btn small" data-action="save-part-image" data-id="' + part.id + '">用链接</button>' +
+      '<button type="button" class="btn small ghost" data-action="clear-part-image" data-id="' + part.id + '">清除</button></div></label>' +
+      '<label class="field"><span>或上传本地图片</span><input type="file" accept="image/*" data-upload="part" data-id="' + part.id + '"></label>' +
+      (mat ? (function () { const r = C.partCostRange(part, mat); return r ? '<p class="muted small">材料成本区间：R$ ' + r.low + ' – ' + r.high + '（按 ' + esc(mat.name) + '）</p>' : ''; })() : '') +
+      '</div></div>' +
       '<label class="field"><span>部件名称</span><input id="edit-part-name" type="text" value="' + esc(part.name) + '"></label>' +
       '<div class="field-row">' +
       '<label class="field"><span>角色</span><select id="edit-part-role">' + roleOpts + '</select></label>' +
@@ -188,6 +198,23 @@
       '<button class="btn ghost" data-action="edit-product" data-id="' + p.id + '">编辑</button>' +
       '<button class="btn danger ghost" data-action="delete-product" data-id="' + p.id + '">删除</button>' +
       '</div></div>' +
+      '<section class="panel hero-panel">' +
+      '<div class="hero-media">' + (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.name) + '">' : '<span class="muted">还没有整机图，右侧可上传或粘贴图片链接</span>') + '</div>' +
+      '<div class="hero-side"><h3>整机图与材料成本</h3>' +
+      (function () {
+        const set = state.schemeSets && state.schemeSets[p.id];
+        let sc = set && set.schemes ? (set.schemes.filter(function (s) { return s.tier === 'standard'; })[0] || set.schemes[0]) : null;
+        if (!sc) {
+          const gen = C.generateSchemeSet(p, state.materials, { scenario: 'home', budget: 60, constraints: [] });
+          sc = gen.schemes[1] || gen.schemes[0];
+        }
+        const r = sc ? C.schemeCostRange(p, sc, state.materials) : null;
+        return r ? '<p class="hero-cost"><span>标准档材料成本区间</span><b>R$ ' + r.low + ' – ' + r.high + '</b><span class="muted small">±20% 估算，不含人工 / 物流 / 税费</span></p>' : '';
+      })() +
+      '<label class="field"><span>图片链接</span><div class="inline-field"><input id="prod-image-url" placeholder="https://…" value="' + esc(p.image && p.image.indexOf('data:') === 0 ? '' : (p.image || '')) + '"><button class="btn small" data-action="save-product-image" data-id="' + p.id + '">用链接</button></div></label>' +
+      '<label class="field"><span>或上传本地图片</span><input type="file" accept="image/*" data-upload="product" data-id="' + p.id + '"></label>' +
+      '<p class="muted small">上传会压缩到 900px 内、存本机浏览器；导出 JSON 会带上。</p>' +
+      '</div></section>' +
       '<div class="info-grid">' +
       '<section class="panel info"><h3>关键规格</h3><div class="specs">' + (specs || '<p class="muted">暂无规格</p>') + '</div></section>' +
       '<section class="panel info"><h3>市场与合规备注</h3><ul class="notes">' + (notes || '<li class="muted">暂无备注</li>') + '</ul></section>' +
@@ -464,11 +491,10 @@
     const stdScheme = schemes.filter(function (s) { return s.tier === 'standard'; })[0] || schemes[0];
     const chRows = C.channelRows([p], C.normalizeSettings(state.settings), function () { return stdScheme.cost.unit; });
     const chBlock = chRows.length ? '<section class="panel channel-summary"><h3>渠道毛利（出厂价优先，未填用标准档材料成本）</h3>' +
-      '<div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>售价</th><th>海运费</th><th>平台费+税</th><th>成本</th><th>毛利</th><th>毛利率</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>售价</th><th>平台费+税</th><th>成本</th><th>毛利</th><th>毛利率</th></tr></thead><tbody>' +
       chRows.map(function (r) {
         return '<tr><td><b>' + esc((r.channel.country || '') + ' · ' + (r.channel.platform || '') + ' · ' + (r.channel.name || '')) + '</b></td>' +
           '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
-          '<td class="num">R$ ' + Math.round(r.freightBRL) + '</td>' +
           '<td class="num">R$ ' + Math.round(r.feeBRL) + '</td>' +
           '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
           '<td class="num">' + (r.margin == null ? '—' : 'R$ ' + Math.round(r.margin)) + '</td>' +
@@ -592,6 +618,7 @@
       '<p class="sub">按分组还原整机：每个方块是一个部件，颜色取自材料示例图；橙框 = 与入门档选材不同。切换档位看整机材料配置的变化。</p></div>' +
       '<div class="actions"><a class="btn" href="#/compare/' + p.id + '">逐件对比</a><a class="btn ghost" href="#/workshop/' + p.id + '">调整方案</a><a class="btn" href="#/report/' + p.id + '">看报告</a></div></div>' +
       '<div class="model-toolbar">' + tabs + '</div>' + chBar +
+      (p.image ? '<div class="model-hero"><img src="' + esc(p.image) + '" alt="' + esc(p.name) + '"></div>' : '') +
       '<section class="panel model-panel"><div class="model-canvas">' + svg + '</div><aside class="model-legend">' + window.TDModel.familyLegend() + '</aside></section>';
   }
 
@@ -614,11 +641,11 @@
     }).join('');
   }
 
-  function routeOptions(settings, sel) {
-    const st = C.normalizeSettings(settings);
-    return st.freight.map(function (r) {
-      return '<option value="' + esc(r.id) + '"' + (r.id === sel ? ' selected' : '') + '>' + esc(r.name) + '</option>';
+  function platformOptions(sel) {
+    const opts = (C.CHANNEL_PRESETS || []).map(function (preset) {
+      return '<option value="' + esc(preset.platform) + '"' + (preset.platform === sel ? ' selected' : '') + '>' + esc(preset.platform) + '</option>';
     }).join('');
+    return opts + '<option value="自定义"' + (sel === '自定义' ? ' selected' : '') + '>自定义</option>';
   }
 
   function channelMarginClass(cost) {
@@ -626,37 +653,39 @@
     return cost.marginPct >= 25 ? 'good' : cost.marginPct >= 10 ? 'ok' : cost.marginPct >= 0 ? 'warn' : 'bad';
   }
 
+  function presetChannels() {
+    return (C.CHANNEL_PRESETS || []).map(function (preset) {
+      return { preset: preset.key, country: preset.country, platform: preset.platform, name: preset.name, currency: preset.currency, price: '', feePct: preset.feePct, taxPct: preset.taxPct };
+    });
+  }
+
   function channelPanel(state, p) {
     const settings = C.normalizeSettings(state.settings);
     const base = standardCost(state, p);
-    const weight = Number(p.weightKg) > 0 ? Number(p.weightKg) : C.productWeightKg(p);
-    const channels = Array.isArray(p.channels) ? p.channels : [];
-    const rows = channels.length ? channels.map(function (ch, i) {
+    const channels = Array.isArray(p.channels) && p.channels.length ? p.channels : presetChannels();
+    const rows = channels.map(function (ch, i) {
       const cost = C.channelCost(p, ch, settings, base);
+      const priced = Number(ch.price) > 0;
       return '<tr>' +
-        '<td><input class="cell-input" data-ch="' + i + '" data-field="country" value="' + esc(ch.country || '') + '"></td>' +
-        '<td><input class="cell-input" data-ch="' + i + '" data-field="platform" value="' + esc(ch.platform || '') + '"></td>' +
+        '<td><select class="cell-input" data-ch="' + i + '" data-field="platform" data-preset="' + esc(ch.preset || '') + '">' + platformOptions(ch.platform) + '</select></td>' +
         '<td><input class="cell-input" data-ch="' + i + '" data-field="name" value="' + esc(ch.name || '') + '"></td>' +
         '<td><select class="cell-input" data-ch="' + i + '" data-field="currency">' + currencyOptions(ch.currency) + '</select></td>' +
-        '<td><input class="cell-input num" data-ch="' + i + '" data-field="price" type="number" min="0" step="0.01" value="' + (ch.price == null ? '' : ch.price) + '"></td>' +
+        '<td><input class="cell-input num" data-ch="' + i + '" data-field="price" type="number" min="0" step="0.01" value="' + (ch.price == null ? '' : ch.price) + '" placeholder="填售价"></td>' +
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="feePct" type="number" min="0" step="0.1" value="' + (ch.feePct == null ? 0 : ch.feePct) + '"></td>' +
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="taxPct" type="number" min="0" step="0.1" value="' + (ch.taxPct == null ? 0 : ch.taxPct) + '"></td>' +
-        '<td><select class="cell-input" data-ch="' + i + '" data-field="routeId">' + routeOptions(settings, ch.routeId) + '</select></td>' +
-        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (cost.marginPct == null ? '—' : cost.marginPct + '%') + '</span><div class="muted small">R$ ' + cost.margin + '</div></td>' +
+        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null ? cost.marginPct + '%' : '—') + '</span><div class="muted small">' + (priced ? 'R$ ' + cost.margin : '待填售价') + '</div></td>' +
         '<td><button class="btn small ghost danger" data-action="del-channel" data-index="' + i + '">删</button></td>' +
         '</tr>';
-    }).join('') : '<tr><td colspan="10" class="muted">还没有渠道，点「+ 新增渠道」录入第一个平台售价。</td></tr>';
+    }).join('');
 
     return '<section class="panel channel-panel">' +
-      '<div class="panel-head"><h3>售价与渠道</h3><span class="muted small">改完点保存；模型与对比页立即重算</span></div>' +
+      '<div class="panel-head"><h3>售价与渠道</h3><span class="muted small">平台与费率已预填，只填售价即可；保存后模型与对比页立即重算</span></div>' +
       '<div class="cost-grid">' +
       '<label class="field"><span>出厂价（R$/台）</span><input id="co-factory" type="number" min="0" step="0.01" value="' + (p.factoryPrice || '') + '" placeholder="未填则用材料成本"></label>' +
-      '<label class="field"><span>计费件重（kg/台）</span><input id="co-weight" type="number" min="0" step="0.01" value="' + weight + '"></label>' +
-      '<label class="field"><span>默认运费路由</span><select id="co-route">' + routeOptions(settings, p.routeId) + '</select></label>' +
       '<div class="cost-actions"><button class="btn" data-action="add-channel">+ 新增渠道</button><button class="btn primary" data-action="save-cost" data-id="' + p.id + '">保存</button></div>' +
       '</div>' +
-      '<div class="table-wrap"><table class="data-table channel-table"><thead><tr><th>国家</th><th>平台</th><th>渠道名</th><th>币种</th><th>售价</th><th>平台费%</th><th>税费%</th><th>运费路由</th><th>渠道毛利</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="muted small">成本口径：出厂价（未填则用标准档材料成本）+ 海运费（路由 USD/kg × 件重 × USD→BRL）+ 售价×(平台费% + 税费%)。</p>' +
+      '<div class="table-wrap"><table class="data-table channel-table"><thead><tr><th>平台</th><th>渠道名</th><th>币种</th><th>售价</th><th>平台费%</th><th>税费%</th><th>渠道毛利</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="muted small">成本口径：出厂价（未填则用标准档材料成本）+ 售价 ×（平台费% + 税费%）；海运费模块暂停，需要时再加。</p>' +
       '</section>';
   }
 
@@ -678,7 +707,7 @@
     const summaryRows = summary.length ? summary.map(function (g) {
       const avg = g.priced ? Math.round(g.sumPct / g.priced) : null;
       return '<tr><td><b>' + esc(g.key || '未命名渠道') + '</b></td><td class="num">' + g.count + '</td><td class="num">' + (avg == null ? '—' : avg + '%') + '</td><td class="num">R$ ' + Math.round(g.sumMargin) + '</td></tr>';
-    }).join('') : '<tr><td colspan="4" class="muted">暂无渠道数据：进入任一产品页的「售价与渠道」录入。</td></tr>';
+    }).join('') : '<tr><td colspan="4" class="muted">暂无渠道数据：进入任一产品页的「售价与渠道」，填售价并保存。</td></tr>';
     const sorted = rows.slice().sort(function (a, b) {
       return (b.marginPct == null ? -999 : b.marginPct) - (a.marginPct == null ? -999 : a.marginPct);
     });
@@ -687,27 +716,26 @@
         '<td>' + esc((r.channel.country || '') + ' · ' + (r.channel.platform || '') + ' · ' + (r.channel.name || '')) + '</td>' +
         '<td class="num">' + esc(r.channel.currency || 'BRL') + ' ' + (r.channel.price || '—') + '</td>' +
         '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.freightBRL) + '</td>' +
         '<td class="num">R$ ' + Math.round(r.feeBRL) + '</td>' +
         '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
         '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span></td></tr>';
-    }).join('') : '<tr><td colspan="8" class="muted">暂无渠道</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="muted">暂无渠道</td></tr>';
     const fxRows = ['USD', 'ARS', 'CLP', 'MXN'].map(function (cur) {
-      return '<label class="field"><span>' + cur + ' → BRL</span><input id="fx-' + cur + '" type="number" min="0" step="0.0001" value="' + settings.fx[cur] + '"></label>';
+      return '<div class="fx-row"><span>' + cur + ' → BRL</span><b>' + (settings.fx[cur] == null ? '—' : settings.fx[cur]) + '</b></div>';
     }).join('');
-    const routeRows = settings.freight.map(function (r, i) {
-      return '<tr><td><input class="cell-input" id="fr-' + i + '-name" value="' + esc(r.name) + '"></td>' +
-        '<td><input class="cell-input num" id="fr-' + i + '-usd" type="number" min="0" step="0.01" value="' + r.usdPerKg + '"></td></tr>';
-    }).join('');
+    const cnyBrl = settings.fx.CNY != null ? settings.fx.CNY : (settings.fx.BRL ? 1 / settings.fx.BRL : null);
+    const updated = settings.fxAt ? new Date(settings.fxAt).toLocaleString('zh-CN') : '未获取';
     return '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><span>渠道毛利</span></div>' +
-      '<div class="page-head"><div><h1>渠道毛利</h1><p class="sub">按国家 / 平台 / 渠道汇总每个产品的售价、成本与毛利；出厂价与海运费可随时改，改完立即重算。</p></div>' +
-      '<div class="actions"><button class="btn" data-action="save-fx">保存汇率</button><button class="btn" data-action="save-freight">保存运费</button><button class="btn ghost" data-action="add-route">+ 运费路由</button></div></div>' +
+      '<div class="page-head"><div><h1>渠道毛利</h1><p class="sub">汇率以人民币为基准自动获取；渠道售价在各产品页填写，本页按平台汇总毛利。</p></div>' +
+      '<div class="actions"><button class="btn" data-action="refresh-fx">刷新汇率</button></div></div>' +
       '<div class="info-grid">' +
-      '<section class="panel"><h3>汇率（→ BRL）</h3><div class="fx-grid">' + fxRows + '</div><p class="muted small">用于把各渠道当地售价折算成 BRL。</p></section>' +
-      '<section class="panel"><h3>海运费（USD/kg，实时更新）</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>路由</th><th>USD / kg</th></tr></thead><tbody>' + routeRows + '</tbody></table></div></section>' +
+      '<section class="panel"><h3>实时汇率（1 单位外币 = ? BRL）</h3><div class="fx-list">' + fxRows + '</div>' +
+      '<p class="muted small">1 CNY ≈ ' + (cnyBrl == null ? '—' : cnyBrl.toFixed(3)) + ' BRL · 数据源：' + esc(settings.fxSource || '内置兜底') + ' · 更新于 ' + esc(updated) + '</p></section>' +
+      '<section class="panel"><h3>渠道成本口径</h3><p class="muted">渠道成本 = 出厂价（未填则用标准档材料成本）+ 售价 ×（平台费% + 税费%）。海运费模块已暂停，需要时再加回。</p>' +
+      '<p class="muted small">汇率获取失败时沿用上一次数值；点右上「刷新汇率」可重试。</p></section>' +
       '</div>' +
       '<section class="panel"><h3>按渠道汇总</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>产品数</th><th>平均毛利率</th><th>合计毛利</th></tr></thead><tbody>' + summaryRows + '</tbody></table></div></section>' +
-      '<section class="panel"><h3>逐产品明细</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th><th>渠道</th><th>当地售价</th><th>售价 BRL</th><th>海运费</th><th>平台费+税</th><th>成本</th><th>毛利率</th></tr></thead><tbody>' + detailRows + '</tbody></table></div></section>';
+      '<section class="panel"><h3>逐产品明细</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th><th>渠道</th><th>当地售价</th><th>售价 BRL</th><th>平台费+税</th><th>成本</th><th>毛利率</th></tr></thead><tbody>' + detailRows + '</tbody></table></div></section>';
   }
 
   root.TDViews = {

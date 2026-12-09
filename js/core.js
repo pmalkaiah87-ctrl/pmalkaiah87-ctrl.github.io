@@ -459,30 +459,48 @@
     };
   }
 
-  /* ---------- 渠道售价 / 出厂价 / 海运费 ---------- */
+  /* ---------- 渠道售价 / 汇率 / 成本区间 ---------- */
   const CURRENCIES = ['BRL', 'USD', 'ARS', 'CLP', 'MXN'];
   const DEFAULT_SETTINGS = {
-    fx: { BRL: 1, USD: 5.4, ARS: 0.0038, CLP: 0.0058, MXN: 0.3 },
-    freight: [
-      { id: 'br', name: '中国 → 巴西', usdPerKg: 1.8 },
-      { id: 'ar', name: '中国 → 阿根廷', usdPerKg: 2.1 },
-      { id: 'cl', name: '中国 → 智利', usdPerKg: 2.0 },
-      { id: 'mx', name: '中国 → 墨西哥', usdPerKg: 1.9 }
-    ]
+    fx: { BRL: 1, CNY: 0.78, USD: 7.2, ARS: 0.006, CLP: 0.0075, MXN: 0.38 },
+    fxAt: '',
+    fxSource: '内置兜底'
   };
+  const CHANNEL_PRESETS = [
+    { key: 'ml', country: '巴西', platform: 'Mercado Livre', name: '自营', currency: 'BRL', feePct: 12, taxPct: 0 },
+    { key: 'amz', country: '巴西', platform: 'Amazon', name: '自营', currency: 'BRL', feePct: 15, taxPct: 0 },
+    { key: 'shopee', country: '巴西', platform: 'Shopee', name: '自营', currency: 'BRL', feePct: 14, taxPct: 0 },
+    { key: 'magalu', country: '巴西', platform: 'Magalu', name: '自营', currency: 'BRL', feePct: 16, taxPct: 0 }
+  ];
 
   function normalizeSettings(s) {
-    const out = { fx: Object.assign({}, DEFAULT_SETTINGS.fx), freight: [] };
+    const out = {
+      fx: Object.assign({}, DEFAULT_SETTINGS.fx),
+      fxAt: (s && s.fxAt) || '',
+      fxSource: (s && s.fxSource) || DEFAULT_SETTINGS.fxSource
+    };
     if (s && s.fx) {
       Object.keys(s.fx).forEach(function (k) {
         const v = Number(s.fx[k]);
         if (isFinite(v) && v > 0) out.fx[k] = v;
       });
     }
-    const routes = (s && Array.isArray(s.freight) && s.freight.length) ? s.freight : DEFAULT_SETTINGS.freight;
-    out.freight = routes.filter(function (r) { return r && r.name != null; }).map(function (r, i) {
-      return { id: r.id || 'r' + i, name: String(r.name), usdPerKg: Number(r.usdPerKg) || 0 };
+    return out;
+  }
+
+  /* 实时汇率：传入以 CNY 为基准的 rates（1 CNY = rates[cur]），换算成「每 1 单位外币 = X BRL」 */
+  function applyLiveRates(rates, prev) {
+    const out = normalizeSettings(prev);
+    if (!rates || !rates.BRL) return out;
+    Object.keys(rates).forEach(function (cur) {
+      const r = Number(rates[cur]);
+      if (isFinite(r) && r > 0) out.fx[cur] = Math.round((rates.BRL / r) * 10000) / 10000;
     });
+    out.fx.BRL = 1;
+    if (rates.CNY) out.fx.CNY = Math.round((rates.BRL / rates.CNY) * 10000) / 10000;
+    else out.fx.CNY = Math.round(rates.BRL * 10000) / 10000;
+    out.fxAt = new Date().toISOString();
+    out.fxSource = (prev && prev.fxSource) || '实时汇率';
     return out;
   }
 
@@ -494,31 +512,52 @@
     return Math.round(w * 10) / 10;
   }
 
-  /* 单渠道成本与毛利（价格折 BRL；出厂价优先，未填则用传入的材料成本） */
+  /* 单渠道成本与毛利（价格折 BRL；出厂价优先，未填则用传入的材料成本；海运费模块已移除） */
   function channelCost(product, channel, settings, fallbackCostBRL) {
     const st = normalizeSettings(settings);
     const fx = st.fx[channel.currency || 'BRL'] || 1;
     const priceBRL = Math.round((Number(channel.price) || 0) * fx * 100) / 100;
-    const route = st.freight.filter(function (r) { return r.id === channel.routeId; })[0] || st.freight[0] || { usdPerKg: 0, name: '' };
-    const weight = Number(product && product.weightKg) > 0 ? Number(product.weightKg) : productWeightKg(product);
-    const usdToBRL = st.fx.USD || 5.4;
-    const freightBRL = Math.round(weight * (route.usdPerKg || 0) * usdToBRL * 100) / 100;
     const baseCostBRL = Number(product && product.factoryPrice) > 0 ? Number(product.factoryPrice) : Number(fallbackCostBRL || 0);
     const feePct = (Number(channel.feePct) || 0) + (Number(channel.taxPct) || 0);
     const feeBRL = Math.round(priceBRL * feePct) / 100;
-    const costBRL = Math.round((baseCostBRL + freightBRL + feeBRL) * 100) / 100;
+    const costBRL = Math.round((baseCostBRL + feeBRL) * 100) / 100;
     const margin = Math.round((priceBRL - costBRL) * 100) / 100;
     return {
       priceBRL: priceBRL,
-      freightBRL: freightBRL,
+      freightBRL: 0,
       baseCostBRL: Math.round(baseCostBRL * 100) / 100,
       feeBRL: feeBRL,
       costBRL: costBRL,
       margin: margin,
       marginPct: priceBRL > 0 ? Math.round((margin / priceBRL) * 100) : null,
-      weightKg: weight,
-      routeName: route.name || ''
+      weightKg: Number(product && product.weightKg) > 0 ? Number(product.weightKg) : productWeightKg(product),
+      routeName: ''
     };
+  }
+
+  /* 单件材料成本区间（估算 ±20% / +25%） */
+  function partCostRange(part, material) {
+    if (!part || !material || !material.pricePerKg) return null;
+    const w = entryWeightKg(part, material) * (Number(part.qty) || 1);
+    const mid = w * material.pricePerKg * PROCESS_MULTIPLIER;
+    return { low: Math.round(mid * 0.8), mid: Math.round(mid), high: Math.round(mid * 1.25) };
+  }
+
+  /* 整机材料成本区间：逐件按区间累加 */
+  function schemeCostRange(product, scheme, materials) {
+    const matById = {};
+    (materials || []).forEach(function (m) { matById[m.id] = m; });
+    const partById = {};
+    ((product && product.components) || []).forEach(function (p) { partById[p.id] = p; });
+    let low = 0;
+    let high = 0;
+    (scheme.entries || []).forEach(function (e) {
+      const r = partCostRange(partById[e.componentId], matById[e.materialId]);
+      if (!r) return;
+      low += r.low;
+      high += r.high;
+    });
+    return { low: Math.round(low), high: Math.round(high) };
   }
 
   /* 按渠道汇总：channelRows(products, settings, costOf) → 每行一个产品×渠道 */
@@ -656,10 +695,14 @@
     evaluateConstraints: evaluateConstraints,
     CURRENCIES: CURRENCIES,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    CHANNEL_PRESETS: CHANNEL_PRESETS,
     normalizeSettings: normalizeSettings,
+    applyLiveRates: applyLiveRates,
     productWeightKg: productWeightKg,
     channelCost: channelCost,
     channelRows: channelRows,
+    partCostRange: partCostRange,
+    schemeCostRange: schemeCostRange,
     toCSV: toCSV,
     escHTML: escHTML,
     standaloneReport: standaloneReport

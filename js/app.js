@@ -480,6 +480,86 @@
     toast('已导入：' + product.name);
   }
 
+  /* ---------- 汇率与图片 ---------- */
+  function fetchRates(silent) {
+    const urls = [
+      'https://api.frankfurter.app/latest?from=CNY&to=BRL,USD,ARS,CLP,MXN',
+      'https://open.er-api.com/v6/latest/CNY'
+    ];
+    function tryNext(i) {
+      if (i >= urls.length) {
+        if (!silent) toast('汇率获取失败，沿用上次数值');
+        return;
+      }
+      fetch(urls[i], { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (data) {
+        const rates = data && (data.rates || data.conversion_rates);
+        if (!rates || !rates.BRL) throw new Error('缺少 BRL');
+        state.settings = C.applyLiveRates(rates, state.settings);
+        state.settings.fxSource = i === 0 ? 'frankfurter.app（ECB 参考汇率）' : 'open.er-api.com';
+        persist();
+        render();
+        if (!silent) toast('汇率已更新：1 CNY ≈ ' + Number(rates.BRL).toFixed(3) + ' BRL');
+      }).catch(function () { tryNext(i + 1); });
+    }
+    tryNext(0);
+  }
+
+  function compressImage(file, maxSide, quality, done) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      const img = new Image();
+      img.onload = function () {
+        let w = img.width;
+        let h = img.height;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        done(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = function () { toast('图片读取失败'); };
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = function () { toast('图片读取失败'); };
+    reader.readAsDataURL(file);
+  }
+
+  function handleImageUpload(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const kind = input.getAttribute('data-upload') || '';
+    compressImage(file, kind === 'product' ? 900 : 420, 0.78, function (dataUrl) {
+      if (kind === 'product') {
+        const p = getProduct(input.getAttribute('data-id'));
+        if (p) {
+          p.image = dataUrl;
+          persist();
+          render();
+          toast('产品图片已上传（存本机浏览器）');
+        }
+        return;
+      }
+      const p = currentProduct();
+      const part = p && p.components.filter(function (c) { return c.id === input.getAttribute('data-id'); })[0];
+      if (part) {
+        part.image = dataUrl;
+        persist();
+        render();
+        toast('配件图片已上传');
+      }
+    });
+    input.value = '';
+  }
+
   /* ---------- 事件 ---------- */
   document.addEventListener('click', function (e) {
     const target = e.target;
@@ -513,28 +593,27 @@
         const product = getProduct(el.getAttribute('data-id'));
         if (!product) break;
         product.factoryPrice = numVal('co-factory', 0) || 0;
-        product.weightKg = numVal('co-weight', 0) || 0;
-        product.routeId = val('co-route');
         const byIndex = {};
         document.querySelectorAll('[data-ch]').forEach(function (inp) {
           const i = Number(inp.getAttribute('data-ch'));
           const f = inp.getAttribute('data-field');
           byIndex[i] = byIndex[i] || {};
           byIndex[i][f] = inp.value;
+          if (f === 'platform') byIndex[i].preset = inp.getAttribute('data-preset') || '';
         });
         const list = product.channels || [];
         Object.keys(byIndex).forEach(function (k) {
           const i = Number(k);
           const ch = list[i] || { id: 'ch-' + Date.now().toString(36) + '-' + i };
           const raw = byIndex[k];
-          ch.country = raw.country || '';
-          ch.platform = raw.platform || '';
+          ch.country = raw.country || ch.country || '巴西';
+          ch.platform = raw.platform || ch.platform || '自定义';
           ch.name = raw.name || '';
           ch.currency = raw.currency || 'BRL';
           ch.price = Number(raw.price) || 0;
           ch.feePct = Number(raw.feePct) || 0;
           ch.taxPct = Number(raw.taxPct) || 0;
-          ch.routeId = raw.routeId || '';
+          ch.preset = raw.preset || '';
           list[i] = ch;
         });
         product.channels = list;
@@ -555,8 +634,7 @@
           currency: 'BRL',
           price: 0,
           feePct: 12,
-          taxPct: 0,
-          routeId: product.routeId || 'br'
+          taxPct: 0
         });
         persist();
         render();
@@ -572,37 +650,39 @@
         }
         break;
       }
-      case 'save-fx': {
-        const settings = C.normalizeSettings(state.settings);
-        ['USD', 'ARS', 'CLP', 'MXN'].forEach(function (cur) {
-          const v = Number(val('fx-' + cur));
-          if (isFinite(v) && v > 0) settings.fx[cur] = v;
-        });
-        state.settings = settings;
-        persist();
-        render();
-        toast('汇率已保存，已重算');
+      case 'refresh-fx': {
+        fetchRates(false);
         break;
       }
-      case 'save-freight': {
-        const settings = C.normalizeSettings(state.settings);
-        settings.freight = settings.freight.map(function (r, i) {
-          const name = val('fr-' + i + '-name');
-          const usd = Number(val('fr-' + i + '-usd'));
-          return { id: r.id, name: name || r.name, usdPerKg: isFinite(usd) ? usd : r.usdPerKg };
-        });
-        state.settings = settings;
+      case 'save-product-image': {
+        const product = getProduct(el.getAttribute('data-id'));
+        if (!product) break;
+        product.image = val('prod-image-url');
         persist();
         render();
-        toast('海运费已保存，已重算');
+        toast(product.image ? '已更新产品图片' : '已清除产品图片');
         break;
       }
-      case 'add-route': {
-        const settings = C.normalizeSettings(state.settings);
-        settings.freight.push({ id: 'r' + Date.now().toString(36), name: '新路由', usdPerKg: 0 });
-        state.settings = settings;
+      case 'save-part-image': {
+        const product = currentProduct();
+        if (!product) break;
+        const part = product.components.filter(function (c) { return c.id === el.getAttribute('data-id'); })[0];
+        if (!part) break;
+        part.image = val('part-image-url');
         persist();
         render();
+        toast('已更新配件图片');
+        break;
+      }
+      case 'clear-part-image': {
+        const product = currentProduct();
+        if (!product) break;
+        const part = product.components.filter(function (c) { return c.id === el.getAttribute('data-id'); })[0];
+        if (!part) break;
+        part.image = '';
+        persist();
+        render();
+        toast('已清除配件图片');
         break;
       }
       case 'toggle-node':
@@ -678,6 +758,16 @@
         if (label) label.textContent = e.target.value;
       }
       if (e.target.id === 'edit-part-material') refreshPartPreview();
+      const field = e.target.getAttribute && e.target.getAttribute('data-field');
+      if (field === 'platform') {
+        const idx = e.target.getAttribute('data-ch');
+        const preset = (C.CHANNEL_PRESETS || []).filter(function (x) { return x.platform === e.target.value; })[0];
+        const fee = idx != null ? document.querySelector('[data-ch="' + idx + '"][data-field="feePct"]') : null;
+        if (preset && fee) fee.value = preset.feePct;
+      }
+      if (e.target.type === 'file' && e.target.getAttribute('data-upload')) {
+        handleImageUpload(e.target);
+      }
       return;
     }
     const action = el.getAttribute('data-action');
@@ -765,6 +855,8 @@
       persist();
     }
     state.settings = C.normalizeSettings(state.settings || loaded.settings || C.DEFAULT_SETTINGS);
+    const imgs = window.TD_IMAGES || {};
+    state.products.forEach(function (p) { if (!p.image && imgs[p.id]) p.image = imgs[p.id]; });
     C.applyEconomics(state.materials, state.products);
     Object.keys(state.schemeSets || {}).forEach(function (pid) {
       const p = getProduct(pid);
@@ -774,6 +866,9 @@
     });
     window.addEventListener('hashchange', render);
     render();
+    const today = new Date().toISOString().slice(0, 10);
+    const stale = !state.settings.fxAt || String(state.settings.fxAt).slice(0, 10) !== today;
+    if (stale && location.protocol !== 'file:') fetchRates(true);
     if (!S.storageAvailable) {
       toast('本地存储不可用：改动只保存在内存里，刷新会丢，记得导出 JSON。');
     }
