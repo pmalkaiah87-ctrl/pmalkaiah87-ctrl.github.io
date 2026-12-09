@@ -5,7 +5,8 @@
   const K = {
     products: PREFIX + '.products',
     materials: PREFIX + '.materials',
-    schemeSets: PREFIX + '.schemeSets'
+    schemeSets: PREFIX + '.schemeSets',
+    settings: PREFIX + '.settings'
   };
   let memory = {};
   let available = true;
@@ -45,6 +46,7 @@
       products: read(K.products, null),
       materials: read(K.materials, null),
       schemeSets: read(K.schemeSets, {}),
+      settings: read(K.settings, null),
       available: available
     };
   }
@@ -53,6 +55,7 @@
     write(K.products, state.products);
     write(K.materials, state.materials);
     write(K.schemeSets, state.schemeSets || {});
+    if (state.settings) write(K.settings, state.settings);
   }
 
   function reset() {
@@ -71,7 +74,8 @@
       exportedAt: new Date().toISOString(),
       products: state.products,
       materials: state.materials,
-      schemeSets: state.schemeSets || {}
+      schemeSets: state.schemeSets || {},
+      settings: state.settings || null
     }, null, 2);
   }
 
@@ -81,7 +85,7 @@
     if (!data || !Array.isArray(data.products) || !Array.isArray(data.materials)) {
       throw new Error('文件结构不对：需要 products 与 materials 两个数组');
     }
-    return { products: data.products, materials: data.materials, schemeSets: data.schemeSets || {} };
+    return { products: data.products, materials: data.materials, schemeSets: data.schemeSets || {}, settings: data.settings || null };
   }
 
   function download(filename, text, mime) {

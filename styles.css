@@ -775,3 +775,18 @@ input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
 .model-legend { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .legend-row { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 900px) { .model-panel { grid-template-columns: 1fr; } .import-meta { grid-template-columns: 1fr; } }
+
+/* 渠道售价与毛利 */
+.table-wrap { overflow-x: auto; }
+.channel-panel .cost-grid { display: grid; grid-template-columns: repeat(3, minmax(160px, 1fr)) auto; gap: 12px; align-items: end; margin-bottom: 14px; }
+.cost-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.channel-table { min-width: 780px; }
+.cell-input { width: 100%; min-width: 62px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 12.5px; background: #fff; color: var(--ink); }
+.channel-table td { padding: 6px 8px; }
+.channel-table th { white-space: nowrap; }
+.num { text-align: right; white-space: nowrap; }
+.model-channel-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.model-channel-bar .field { flex: 0 0 280px; }
+.channel-summary h3 { margin-bottom: 10px; }
+.fx-grid { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .channel-panel .cost-grid { grid-template-columns: 1fr; } .fx-grid { grid-template-columns: 1fr 1fr; } }

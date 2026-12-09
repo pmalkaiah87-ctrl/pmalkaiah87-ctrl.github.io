@@ -15,6 +15,7 @@
     family: 'all',
     matView: 'table',
     modelTier: 'standard',
+    modelChannel: '',
     selectedPart: null,
     expanded: {},
     matById: {},
@@ -30,7 +31,8 @@
     return {
       products: S.clone(window.TD_SEED.products),
       materials: S.clone(window.TD_MATERIALS),
-      schemeSets: {}
+      schemeSets: {},
+      settings: S.clone(C.DEFAULT_SETTINGS)
     };
   }
 
@@ -73,6 +75,7 @@
     if (seg[0] === 'compare' && seg[1]) return { name: 'compare', id: seg[1] };
     if (seg[0] === 'model' && seg[1]) return { name: 'model', id: seg[1] };
     if (seg[0] === 'import') return { name: 'import' };
+    if (seg[0] === 'channels') return { name: 'channels' };
     return { name: 'products' };
   }
 
@@ -91,6 +94,7 @@
     else if (route.name === 'report') html = V.reportPage(state, ui, route.id);
     else if (route.name === 'compare') html = V.comparePage(state, ui, route.id);
     else if (route.name === 'model') html = V.modelPage(state, ui, route.id);
+    else if (route.name === 'channels') html = V.channelsPage(state, ui);
     else if (route.name === 'import') html = V.importPage(state, ui, ui.importPlan);
     else html = V.productsPage(state, ui);
 
@@ -98,8 +102,9 @@
     app.innerHTML = html;
     window.scrollTo(0, isNewRoute ? 0 : y);
 
+    const navKey = route.name === 'materials' ? 'materials' : route.name === 'channels' ? 'channels' : 'products';
     document.querySelectorAll('[data-nav]').forEach(function (a) {
-      a.classList.toggle('on', a.getAttribute('data-nav') === (route.name === 'materials' ? 'materials' : 'products'));
+      a.classList.toggle('on', a.getAttribute('data-nav') === navKey);
     });
 
     if (route.name === 'report') {
@@ -370,7 +375,7 @@
       try {
         const data = S.parseJSON(String(reader.result || ''));
         if (!window.confirm('导入会覆盖当前产品、材料与方案，确定继续？')) return;
-        state = { products: data.products, materials: data.materials, schemeSets: data.schemeSets };
+        state = { products: data.products, materials: data.materials, schemeSets: data.schemeSets, settings: C.normalizeSettings(data.settings || C.DEFAULT_SETTINGS) };
         C.applyEconomics(state.materials, state.products);
         persist();
         ui.selectedPart = null;
@@ -504,6 +509,102 @@
         render();
         break;
       case 'import-commit': commitImport(); break;
+      case 'save-cost': {
+        const product = getProduct(el.getAttribute('data-id'));
+        if (!product) break;
+        product.factoryPrice = numVal('co-factory', 0) || 0;
+        product.weightKg = numVal('co-weight', 0) || 0;
+        product.routeId = val('co-route');
+        const byIndex = {};
+        document.querySelectorAll('[data-ch]').forEach(function (inp) {
+          const i = Number(inp.getAttribute('data-ch'));
+          const f = inp.getAttribute('data-field');
+          byIndex[i] = byIndex[i] || {};
+          byIndex[i][f] = inp.value;
+        });
+        const list = product.channels || [];
+        Object.keys(byIndex).forEach(function (k) {
+          const i = Number(k);
+          const ch = list[i] || { id: 'ch-' + Date.now().toString(36) + '-' + i };
+          const raw = byIndex[k];
+          ch.country = raw.country || '';
+          ch.platform = raw.platform || '';
+          ch.name = raw.name || '';
+          ch.currency = raw.currency || 'BRL';
+          ch.price = Number(raw.price) || 0;
+          ch.feePct = Number(raw.feePct) || 0;
+          ch.taxPct = Number(raw.taxPct) || 0;
+          ch.routeId = raw.routeId || '';
+          list[i] = ch;
+        });
+        product.channels = list;
+        persist();
+        render();
+        toast('已保存，渠道毛利与模型已重算');
+        break;
+      }
+      case 'add-channel': {
+        const product = currentProduct();
+        if (!product) break;
+        product.channels = product.channels || [];
+        product.channels.push({
+          id: 'ch-' + Date.now().toString(36),
+          country: '巴西',
+          platform: 'Mercado Livre',
+          name: '自营',
+          currency: 'BRL',
+          price: 0,
+          feePct: 12,
+          taxPct: 0,
+          routeId: product.routeId || 'br'
+        });
+        persist();
+        render();
+        break;
+      }
+      case 'del-channel': {
+        const product = currentProduct();
+        const idx = Number(el.getAttribute('data-index'));
+        if (product && product.channels && product.channels[idx]) {
+          product.channels.splice(idx, 1);
+          persist();
+          render();
+        }
+        break;
+      }
+      case 'save-fx': {
+        const settings = C.normalizeSettings(state.settings);
+        ['USD', 'ARS', 'CLP', 'MXN'].forEach(function (cur) {
+          const v = Number(val('fx-' + cur));
+          if (isFinite(v) && v > 0) settings.fx[cur] = v;
+        });
+        state.settings = settings;
+        persist();
+        render();
+        toast('汇率已保存，已重算');
+        break;
+      }
+      case 'save-freight': {
+        const settings = C.normalizeSettings(state.settings);
+        settings.freight = settings.freight.map(function (r, i) {
+          const name = val('fr-' + i + '-name');
+          const usd = Number(val('fr-' + i + '-usd'));
+          return { id: r.id, name: name || r.name, usdPerKg: isFinite(usd) ? usd : r.usdPerKg };
+        });
+        state.settings = settings;
+        persist();
+        render();
+        toast('海运费已保存，已重算');
+        break;
+      }
+      case 'add-route': {
+        const settings = C.normalizeSettings(state.settings);
+        settings.freight.push({ id: 'r' + Date.now().toString(36), name: '新路由', usdPerKg: 0 });
+        state.settings = settings;
+        persist();
+        render();
+        break;
+      }
       case 'toggle-node':
         ui.expanded[id] = !(ui.expanded[id] !== false);
         render();
@@ -592,6 +693,11 @@
       updateImportRow(Number(el.getAttribute('data-row')), { confirmed: !!el.checked });
       return;
     }
+    if (action === 'model-channel') {
+      ui.modelChannel = el.value;
+      render();
+      return;
+    }
     if (action === 'swap-material') {
       swapMaterial(el.getAttribute('data-component'), el.getAttribute('data-tier'), el.value);
     } else if (action === 'ws-budget') {
@@ -658,6 +764,7 @@
       state = seedState();
       persist();
     }
+    state.settings = C.normalizeSettings(state.settings || loaded.settings || C.DEFAULT_SETTINGS);
     C.applyEconomics(state.materials, state.products);
     Object.keys(state.schemeSets || {}).forEach(function (pid) {
       const p = getProduct(pid);
