@@ -611,6 +611,7 @@
           ch.currency = raw.currency || 'BRL';
           ch.price = Number(raw.price) || 0;
           ch.freightCNY = Number(raw.freightCNY) || 0;
+          ch.warehouseCostCNY = Number(raw.warehouseCostCNY) || 0;
           list[i] = ch;
         });
         product.channels = list;
@@ -630,7 +631,8 @@
           name: '自营',
           currency: 'BRL',
           price: 0,
-          freightCNY: 0
+          freightCNY: 0,
+          warehouseCostCNY: 0
         });
         persist();
         render();

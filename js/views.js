@@ -491,13 +491,13 @@
     const stdScheme = schemes.filter(function (s) { return s.tier === 'standard'; })[0] || schemes[0];
     const chRows = C.channelRows([p], C.normalizeSettings(state.settings), function () { return stdScheme.cost.unit; });
     const chBlock = chRows.length ? '<section class="panel channel-summary"><h3>渠道毛利（按人民币汇总后折 BRL；出厂价优先，未填用标准档材料成本）</h3>' +
-      '<div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>售价</th><th>佣金+服务费</th><th>广告售后 10%</th><th>海运费</th><th>成本</th><th>毛利</th><th>毛利率</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>售价</th><th>佣金+服务费</th><th>广告售后 10%</th><th>物流成本</th><th>成本</th><th>毛利</th><th>毛利率</th></tr></thead><tbody>' +
       chRows.map(function (r) {
         return '<tr><td><b>' + esc((r.channel.country || '') + ' · ' + (r.channel.platform || '') + ' · ' + (r.channel.name || '')) + '</b></td>' +
           '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
           '<td class="num">R$ ' + Math.round(r.commissionBRL + r.fixedBRL) + '</td>' +
           '<td class="num">R$ ' + Math.round(r.adBRL) + '</td>' +
-          '<td class="num">R$ ' + Math.round(r.freightBRL) + '</td>' +
+          '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本' : (r.logisticsSource === 'freight' ? '海运费' : '未填')) + '</div></td>' +
           '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
           '<td class="num">' + (r.profitBRL == null ? '—' : 'R$ ' + Math.round(r.profitBRL)) + '</td>' +
           '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span></td></tr>';
@@ -657,7 +657,7 @@
 
   function presetChannels() {
     return (C.CHANNEL_PRESETS || []).map(function (preset) {
-      return { preset: preset.key, country: preset.country, platform: preset.platform, name: preset.name, currency: preset.currency, price: '', freightCNY: 0 };
+      return { preset: preset.key, country: preset.country, platform: preset.platform, name: preset.name, currency: preset.currency, price: '', freightCNY: 0, warehouseCostCNY: 0 };
     });
   }
 
@@ -680,8 +680,9 @@
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="price" type="number" min="0" step="0.01" value="' + (ch.price == null ? '' : ch.price) + '" placeholder="填售价"></td>' +
         '<td class="fee-cell"><div>' + (priced ? feeText(cost) : '填售价后自动套用') + '</div><div class="muted small">' + (priced ? '佣金 R$ ' + cost.commissionBRL + ' + 服务费 R$ ' + cost.fixedBRL : '') + '</div></td>' +
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="freightCNY" type="number" min="0" step="0.01" value="' + (ch.freightCNY == null ? '' : ch.freightCNY) + '" placeholder="0"></td>' +
+        '<td><input class="cell-input num" data-ch="' + i + '" data-field="warehouseCostCNY" type="number" min="0" step="0.01" value="' + (ch.warehouseCostCNY == null ? '' : ch.warehouseCostCNY) + '" placeholder="0"></td>' +
         '<td class="num">' + (priced ? 'R$ ' + cost.adBRL : '—') + '</td>' +
-        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null ? cost.marginPct + '%' : '—') + '</span><div class="muted small">' + (priced ? 'R$ ' + cost.profitBRL : '待填售价') + '</div></td>' +
+        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null ? cost.marginPct + '%' : '—') + '</span><div class="muted small">' + (priced ? 'R$ ' + cost.profitBRL : '待填售价') + (cost.logisticsSource === 'warehouse' ? ' · 用到仓成本' : (cost.logisticsSource === 'freight' ? ' · 用海运费' : '')) + '</div></td>' +
         '<td><button class="btn small ghost danger" data-action="del-channel" data-index="' + i + '">删</button></td>' +
         '</tr>';
     }).join('');
@@ -692,8 +693,8 @@
       '<label class="field"><span>出厂价（人民币/台）</span><input id="co-factory" type="number" min="0" step="0.01" value="' + (p.factoryPriceCNY || p.factoryPrice || '') + '" placeholder="未填则用材料成本（折人民币）"></label>' +
       '<div class="cost-actions"><button class="btn" data-action="add-channel">+ 新增渠道</button><button class="btn primary" data-action="save-cost" data-id="' + p.id + '">保存</button></div>' +
       '</div>' +
-      '<div class="table-wrap"><table class="data-table channel-table"><thead><tr><th>平台</th><th>渠道名</th><th>币种</th><th>售价</th><th>佣金 + 服务费</th><th>海运费(¥)</th><th>广告售后 10%</th><th>毛利</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="muted small">毛利 = 售价 − 出厂价 − 售价×佣金率 − 服务费 − 海运费 − 10% 广告和售后；出厂价与海运费用人民币，平台费按 BRL 从售价折算回人民币。费率表见「渠道毛利」页。</p>' +
+      '<div class="table-wrap"><table class="data-table channel-table"><thead><tr><th>平台</th><th>渠道名</th><th>币种</th><th>售价</th><th>佣金 + 服务费</th><th>海运费(¥)</th><th>到仓成本(¥)</th><th>广告售后 10%</th><th>毛利</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="muted small">毛利 = 售价 − 出厂价 − 售价×佣金率 − 服务费 − 广告售后 − 物流成本；物流成本 = 海运费（填了）否则到仓成本。出厂价与物流费用人民币，平台费按 BRL 从售价折算回人民币。费率表见「渠道毛利」页。</p>' +
       '</section>';
   }
 
@@ -726,7 +727,7 @@
         '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
         '<td class="num">R$ ' + Math.round(r.commissionBRL + r.fixedBRL) + '</td>' +
         '<td class="num">R$ ' + Math.round(r.adBRL) + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.freightBRL) + '</td>' +
+        '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本' : (r.logisticsSource === 'freight' ? '海运费' : '未填')) + '</div></td>' +
         '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
         '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span><div class="muted small">R$ ' + Math.round(r.profitBRL) + '</div></td></tr>';
     }).join('') : '<tr><td colspan="9" class="muted">暂无渠道</td></tr>';
@@ -746,12 +747,12 @@
       '<div class="info-grid">' +
       '<section class="panel"><h3>实时汇率（1 单位外币 = ? BRL）</h3><div class="fx-list">' + fxRows + '</div>' +
       '<p class="muted small">1 CNY ≈ ' + (cnyBrl == null ? '—' : cnyBrl.toFixed(3)) + ' BRL · 数据源：' + esc(settings.fxSource || '内置兜底') + ' · 更新于 ' + esc(updated) + '</p></section>' +
-      '<section class="panel"><h3>毛利公式</h3><p class="muted">毛利 = 售价 − 出厂价 − 售价 × 佣金率 − 固定服务费 − 海运费 − 售价 × 10% 广告和售后费用。</p>' +
-      '<p class="muted small">售价按当地币种填；平台佣金与固定服务费按售价（BRL）区间自动套用；出厂价、海运费用人民币；成本与毛利先在人民币口径汇总，再按实时汇率折算 R$ 展示。费率为参考值，以平台后台为准。</p></section>' +
+      '<section class="panel"><h3>毛利公式</h3><p class="muted">毛利 = 售价 − 出厂价 − 售价 × 佣金率 − 固定服务费 − 广告和售后（售价 × 10%）− 物流成本；物流成本 = 海运费（填了）否则到仓成本。</p>' +
+      '<p class="muted small">售价按当地币种填；平台佣金与固定服务费按售价（BRL）区间自动套用；出厂价、海运费、到仓成本用人民币；成本与毛利先在人民币口径汇总，再按实时汇率折算 R$ 展示。费率为参考值，以平台后台为准。</p></section>' +
       '</div>' +
       '<section class="panel"><h3>平台费率（按售价区间自动套用）</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>平台</th><th>售价区间 → 佣金 + 固定服务费</th><th>来源</th></tr></thead><tbody>' + feeRows + '</tbody></table></div></section>' +
       '<section class="panel"><h3>按渠道汇总</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>产品数</th><th>平均毛利率</th><th>合计毛利</th></tr></thead><tbody>' + summaryRows + '</tbody></table></div></section>' +
-      '<section class="panel"><h3>逐产品明细</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th><th>渠道</th><th>当地售价</th><th>售价 BRL</th><th>佣金+服务费</th><th>广告售后</th><th>海运费</th><th>成本</th><th>毛利率</th></tr></thead><tbody>' + detailRows + '</tbody></table></div></section>';
+      '<section class="panel"><h3>逐产品明细</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th><th>渠道</th><th>当地售价</th><th>售价 BRL</th><th>佣金+服务费</th><th>广告售后</th><th>物流成本</th><th>成本</th><th>毛利率</th></tr></thead><tbody>' + detailRows + '</tbody></table></div></section>';
   }
 
   root.TDViews = {

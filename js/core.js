@@ -580,7 +580,11 @@
     const fixedBRL = Math.round((fee.fixed || 0) * 100) / 100;
     const adPct = Number(st.adPct) || 0;
     const adBRL = Math.round(priceBRL * adPct) / 100;
-    const freightCNY = Math.round((Number(channel.freightCNY) || 0) * 100) / 100;
+    const freightCNY = Math.max(0, Math.round((Number(channel.freightCNY) || 0) * 100) / 100);
+    const warehouseCNY = Math.max(0, Math.round((Number(channel.warehouseCostCNY) || 0) * 100) / 100);
+    /* 海运费不确定：填了用海运费，没填用到仓成本 */
+    const logisticsCNY = freightCNY > 0 ? freightCNY : warehouseCNY;
+    const logisticsSource = freightCNY > 0 ? 'freight' : (warehouseCNY > 0 ? 'warehouse' : 'none');
     const factoryCNY = Number(product && product.factoryPriceCNY) > 0
       ? Number(product.factoryPriceCNY)
       : (Number(fallbackCostBRL) > 0 ? Math.round((Number(fallbackCostBRL) / brlPerCNY) * 100) / 100 : 0);
@@ -588,7 +592,7 @@
     const commissionCNY = Math.round((commissionBRL / brlPerCNY) * 100) / 100;
     const fixedCNY = Math.round((fixedBRL / brlPerCNY) * 100) / 100;
     const adCNY = Math.round((adBRL / brlPerCNY) * 100) / 100;
-    const costCNY = Math.round((factoryCNY + commissionCNY + fixedCNY + freightCNY + adCNY) * 100) / 100;
+    const costCNY = Math.round((factoryCNY + commissionCNY + fixedCNY + logisticsCNY + adCNY) * 100) / 100;
     const profitCNY = Math.round((priceCNY - costCNY) * 100) / 100;
     return {
       priceBRL: priceBRL,
@@ -599,7 +603,12 @@
       fixedBRL: fixedBRL,
       fixedCNY: fixedCNY,
       freightCNY: freightCNY,
-      freightBRL: Math.round(freightCNY * brlPerCNY * 100) / 100,
+      freightBRL: Math.round(logisticsCNY * brlPerCNY * 100) / 100,
+      warehouseCNY: warehouseCNY,
+      warehouseBRL: Math.round(warehouseCNY * brlPerCNY * 100) / 100,
+      logisticsCNY: logisticsCNY,
+      logisticsBRL: Math.round(logisticsCNY * brlPerCNY * 100) / 100,
+      logisticsSource: logisticsSource,
       adBRL: adBRL,
       adCNY: adCNY,
       costCNY: costCNY,
