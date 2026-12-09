@@ -459,25 +459,71 @@
     };
   }
 
-  /* ---------- 渠道售价 / 汇率 / 成本区间 ---------- */
+  /* ---------- 渠道售价 / 汇率 / 平台费率 / 成本区间 ---------- */
   const CURRENCIES = ['BRL', 'USD', 'ARS', 'CLP', 'MXN'];
   const DEFAULT_SETTINGS = {
     fx: { BRL: 1, CNY: 0.78, USD: 7.2, ARS: 0.006, CLP: 0.0075, MXN: 0.38 },
     fxAt: '',
-    fxSource: '内置兜底'
+    fxSource: '内置兜底',
+    adPct: 10
   };
+
+  /* 平台佣金 + 固定服务费：按售价（BRL）区间自动套用；费率是参考值，以平台后台为准 */
+  const PLATFORM_FEES = {
+    'Mercado Livre': {
+      source: 'Mercado Livre 2026：Clássico 10–14% / Premium 15–19%，固定费自 2025-03 按售价分档',
+      tiers: [
+        { max: 12.5, pct: 50, fixed: 0, label: '≤ R$12.50：50% 佣金' },
+        { max: 29, pct: 13, fixed: 6.25, label: 'R$12.50–29：13% + R$6.25' },
+        { max: 50, pct: 13, fixed: 6.5, label: 'R$29–50：13% + R$6.50' },
+        { max: 79, pct: 13, fixed: 6.75, label: 'R$50–79：13% + R$6.75' },
+        { max: Infinity, pct: 13, fixed: 0, label: '≥ R$79：13%，无固定费' }
+      ]
+    },
+    'Amazon': {
+      source: 'Amazon BR 2026：类目佣金 10–15%，最低 R$1/2；家居 15% 至 R$200 后 10%（按家居口径预置）',
+      tiers: [
+        { max: 200, pct: 15, fixed: 2, label: '≤ R$200：15% + 最低 R$2' },
+        { max: Infinity, pct: 10, fixed: 2, label: '> R$200：10% + 最低 R$2' }
+      ]
+    },
+    'Shopee': {
+      source: 'Shopee BR 2026-10-01 起（CNPJ）：按售价分四档，含交易与免运成本',
+      tiers: [
+        { max: 79.99, pct: 20, fixed: 4.5, label: '≤ R$79.99：20% + R$4.50' },
+        { max: 99.99, pct: 14, fixed: 16, label: 'R$80–99.99：14% + R$16' },
+        { max: 199.99, pct: 14, fixed: 20, label: 'R$100–199.99：14% + R$20' },
+        { max: Infinity, pct: 14, fixed: 26, label: '≥ R$200：14% + R$26' }
+      ]
+    },
+    'Magalu': {
+      source: 'Magalu 2026：新卖家佣金降至 9.9%，按件固定服务费 R$5.50（原 18% + R$5.00）',
+      tiers: [{ max: Infinity, pct: 9.9, fixed: 5.5, label: '统一 9.9% + R$5.50' }]
+    },
+    'TikTok Shop': {
+      source: 'TikTok Shop BR 2026-07-15 起：50 雷分两档',
+      tiers: [
+        { max: 50, pct: 10, fixed: 4, label: '< R$50：10% + R$4' },
+        { max: Infinity, pct: 6, fixed: 6, label: '≥ R$50：6% + R$6' }
+      ]
+    }
+  };
+
   const CHANNEL_PRESETS = [
-    { key: 'ml', country: '巴西', platform: 'Mercado Livre', name: '自营', currency: 'BRL', feePct: 12, taxPct: 0 },
-    { key: 'amz', country: '巴西', platform: 'Amazon', name: '自营', currency: 'BRL', feePct: 15, taxPct: 0 },
-    { key: 'shopee', country: '巴西', platform: 'Shopee', name: '自营', currency: 'BRL', feePct: 14, taxPct: 0 },
-    { key: 'magalu', country: '巴西', platform: 'Magalu', name: '自营', currency: 'BRL', feePct: 16, taxPct: 0 }
+    { key: 'ml', country: '巴西', platform: 'Mercado Livre', name: '自营', currency: 'BRL' },
+    { key: 'amz', country: '巴西', platform: 'Amazon', name: '自营', currency: 'BRL' },
+    { key: 'shopee', country: '巴西', platform: 'Shopee', name: '自营', currency: 'BRL' },
+    { key: 'magalu', country: '巴西', platform: 'Magalu', name: '自营', currency: 'BRL' },
+    { key: 'tiktok', country: '巴西', platform: 'TikTok Shop', name: '自营', currency: 'BRL' }
   ];
 
   function normalizeSettings(s) {
+    const rawAd = s && s.adPct != null ? Number(s.adPct) : DEFAULT_SETTINGS.adPct;
     const out = {
       fx: Object.assign({}, DEFAULT_SETTINGS.fx),
       fxAt: (s && s.fxAt) || '',
-      fxSource: (s && s.fxSource) || DEFAULT_SETTINGS.fxSource
+      fxSource: (s && s.fxSource) || DEFAULT_SETTINGS.fxSource,
+      adPct: isFinite(rawAd) && rawAd >= 0 ? rawAd : DEFAULT_SETTINGS.adPct
     };
     if (s && s.fx) {
       Object.keys(s.fx).forEach(function (k) {
@@ -504,6 +550,15 @@
     return out;
   }
 
+  /* 平台费率：按售价 BRL 落到区间，返回 { pct, fixed, label } */
+  function platformFee(platform, priceBRL) {
+    const cfg = PLATFORM_FEES[platform];
+    if (!cfg) return { pct: 0, fixed: 0, label: '未配置平台费率' };
+    const price = Number(priceBRL) || 0;
+    const tier = cfg.tiers.filter(function (t) { return price < t.max; })[0] || cfg.tiers[cfg.tiers.length - 1];
+    return { pct: tier.pct, fixed: tier.fixed, label: tier.label, source: cfg.source };
+  }
+
   function productWeightKg(product) {
     let w = 0;
     ((product && product.components) || []).forEach(function (p) {
@@ -512,24 +567,49 @@
     return Math.round(w * 10) / 10;
   }
 
-  /* 单渠道成本与毛利（价格折 BRL；出厂价优先，未填则用传入的材料成本；海运费模块已移除） */
+  /* 单渠道成本与毛利：人民币汇总，再折算雷亚尔展示
+   * 毛利CNY = 售价CNY − 出厂价CNY − 售价×佣金率 − 固定服务费 − 海运费CNY − 售价×广告售后%
+   * 平台佣金/服务费按 BRL 售价区间套用后折回 CNY。 */
   function channelCost(product, channel, settings, fallbackCostBRL) {
     const st = normalizeSettings(settings);
     const fx = st.fx[channel.currency || 'BRL'] || 1;
+    const brlPerCNY = st.fx.CNY || 0.78;
     const priceBRL = Math.round((Number(channel.price) || 0) * fx * 100) / 100;
-    const baseCostBRL = Number(product && product.factoryPrice) > 0 ? Number(product.factoryPrice) : Number(fallbackCostBRL || 0);
-    const feePct = (Number(channel.feePct) || 0) + (Number(channel.taxPct) || 0);
-    const feeBRL = Math.round(priceBRL * feePct) / 100;
-    const costBRL = Math.round((baseCostBRL + feeBRL) * 100) / 100;
-    const margin = Math.round((priceBRL - costBRL) * 100) / 100;
+    const fee = platformFee(channel.platform, priceBRL);
+    const commissionBRL = Math.round(priceBRL * fee.pct) / 100;
+    const fixedBRL = Math.round((fee.fixed || 0) * 100) / 100;
+    const adPct = Number(st.adPct) || 0;
+    const adBRL = Math.round(priceBRL * adPct) / 100;
+    const freightCNY = Math.round((Number(channel.freightCNY) || 0) * 100) / 100;
+    const factoryCNY = Number(product && product.factoryPriceCNY) > 0
+      ? Number(product.factoryPriceCNY)
+      : (Number(fallbackCostBRL) > 0 ? Math.round((Number(fallbackCostBRL) / brlPerCNY) * 100) / 100 : 0);
+    const priceCNY = Math.round((priceBRL / brlPerCNY) * 100) / 100;
+    const commissionCNY = Math.round((commissionBRL / brlPerCNY) * 100) / 100;
+    const fixedCNY = Math.round((fixedBRL / brlPerCNY) * 100) / 100;
+    const adCNY = Math.round((adBRL / brlPerCNY) * 100) / 100;
+    const costCNY = Math.round((factoryCNY + commissionCNY + fixedCNY + freightCNY + adCNY) * 100) / 100;
+    const profitCNY = Math.round((priceCNY - costCNY) * 100) / 100;
     return {
       priceBRL: priceBRL,
-      freightBRL: 0,
-      baseCostBRL: Math.round(baseCostBRL * 100) / 100,
-      feeBRL: feeBRL,
-      costBRL: costBRL,
-      margin: margin,
-      marginPct: priceBRL > 0 ? Math.round((margin / priceBRL) * 100) : null,
+      priceCNY: priceCNY,
+      factoryCNY: factoryCNY,
+      commissionBRL: commissionBRL,
+      commissionCNY: commissionCNY,
+      fixedBRL: fixedBRL,
+      fixedCNY: fixedCNY,
+      freightCNY: freightCNY,
+      freightBRL: Math.round(freightCNY * brlPerCNY * 100) / 100,
+      adBRL: adBRL,
+      adCNY: adCNY,
+      costCNY: costCNY,
+      costBRL: Math.round(costCNY * brlPerCNY * 100) / 100,
+      profitCNY: profitCNY,
+      profitBRL: Math.round(profitCNY * brlPerCNY * 100) / 100,
+      margin: Math.round(profitCNY * brlPerCNY * 100) / 100,
+      marginPct: priceCNY > 0 ? Math.round((profitCNY / priceCNY) * 100) : null,
+      feePct: fee.pct,
+      feeLabel: fee.label,
       weightKg: Number(product && product.weightKg) > 0 ? Number(product.weightKg) : productWeightKg(product),
       routeName: ''
     };
@@ -695,9 +775,11 @@
     evaluateConstraints: evaluateConstraints,
     CURRENCIES: CURRENCIES,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    PLATFORM_FEES: PLATFORM_FEES,
     CHANNEL_PRESETS: CHANNEL_PRESETS,
     normalizeSettings: normalizeSettings,
     applyLiveRates: applyLiveRates,
+    platformFee: platformFee,
     productWeightKg: productWeightKg,
     channelCost: channelCost,
     channelRows: channelRows,

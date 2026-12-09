@@ -592,14 +592,13 @@
       case 'save-cost': {
         const product = getProduct(el.getAttribute('data-id'));
         if (!product) break;
-        product.factoryPrice = numVal('co-factory', 0) || 0;
+        product.factoryPriceCNY = numVal('co-factory', 0) || 0;
         const byIndex = {};
         document.querySelectorAll('[data-ch]').forEach(function (inp) {
           const i = Number(inp.getAttribute('data-ch'));
           const f = inp.getAttribute('data-field');
           byIndex[i] = byIndex[i] || {};
           byIndex[i][f] = inp.value;
-          if (f === 'platform') byIndex[i].preset = inp.getAttribute('data-preset') || '';
         });
         const list = product.channels || [];
         Object.keys(byIndex).forEach(function (k) {
@@ -611,9 +610,7 @@
           ch.name = raw.name || '';
           ch.currency = raw.currency || 'BRL';
           ch.price = Number(raw.price) || 0;
-          ch.feePct = Number(raw.feePct) || 0;
-          ch.taxPct = Number(raw.taxPct) || 0;
-          ch.preset = raw.preset || '';
+          ch.freightCNY = Number(raw.freightCNY) || 0;
           list[i] = ch;
         });
         product.channels = list;
@@ -633,8 +630,7 @@
           name: '自营',
           currency: 'BRL',
           price: 0,
-          feePct: 12,
-          taxPct: 0
+          freightCNY: 0
         });
         persist();
         render();
