@@ -71,7 +71,7 @@
         '<div class="card-top"><span class="chip cat">' + esc(p.categoryName || p.category) + '</span><span class="chip ghost">' + esc(p.subCategory || '') + '</span></div>' +
         '<h3>' + esc(p.name) + '</h3>' +
         '<p class="muted clamp2">' + esc(p.positioning || '') + '</p>' +
-        '<div class="meta-row"><span>' + esc(p.market || '') + '</span><span>' + esc(p.priceBand || '') + '</span></div>' +
+        '<div class="meta-row"><span>' + esc(p.market || '') + '</span><span>' + esc(p.priceBand || '价格待补充') + '</span></div>' +
         '<div class="card-foot"><span>' + partCount(p) + ' 个配件</span><span>' + (p.competitors || []).length + ' 个竞品</span><span class="arrow">→</span></div>' +
         '</a>';
     }).join('');
