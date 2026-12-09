@@ -106,7 +106,13 @@ node tests/browser.test.mjs
 
 ## 部署与访问
 
-**本机访问（已启动）**：http://127.0.0.1:8765/
+**公网（已部署）**：<https://pmalkaiah87-ctrl.github.io/>
+
+- 托管在 GitHub Pages，仓库：`pmalkaiah87-ctrl/pmalkaiah87-ctrl.github.io`（main 分支根目录，legacy 构建），推送后自动重新构建，免费、无需自己的电脑在线。
+- 更新方式：改完本地文件后运行 `deploy-pages.ps1`（会同步 `index.html`、`styles.css`、`js/`、`README.md` 并推送）；或在 `.pages-site` 目录里 `git add/commit/push`。
+- 想换域名：仓库 Settings → Pages → Custom domain 绑定自己的域名（免费，需要 DNS 加 CNAME 或 A 记录）。
+
+**本机访问**：http://127.0.0.1:8765/（`python -m http.server 8765`）
 
 ```bash
 cd product-teardown-tool
@@ -119,11 +125,6 @@ python -m http.server 8765
 python -m http.server 8765 --bind 0.0.0.0
 # 浏览器打开 http://<本机局域网IP>:8765/
 ```
-
-**公网访问**（二选一）：
-
-- 静态托管：把整个 `product-teardown-tool/` 目录上传到 GitHub Pages、Vercel、Netlify 或任意静态服务器即可，无需构建。
-- 临时隧道：本机已开服务后，用 `cloudflared tunnel --url http://127.0.0.1:8765` 或 `ngrok http 8765` 生成公网地址（两者均需先安装）。
 
 > 页面是纯静态的，数据存在访客自己的浏览器里；多人协作请各自导出 JSON 合并，或后续接后端。
 
