@@ -1,0 +1,585 @@
+/* 拆解台 · 核心算法层（浏览器 / Node 双用，无第三方依赖） */
+(function (root, factory) {
+  'use strict';
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.TDCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const DIMS = [
+    { key: 'strength', label: '强度', hint: '承重与抗变形' },
+    { key: 'light', label: '轻量', hint: '重量与便携' },
+    { key: 'cost', label: '成本', hint: '材料与加工成本' },
+    { key: 'weather', label: '耐候', hint: '防锈 / 抗湿 / 抗 UV' },
+    { key: 'feel', label: '质感', hint: '外观与触感档次' },
+    { key: 'process', label: '易加工', hint: '成型 / 焊接 / 装配' },
+    { key: 'eco', label: '环保', hint: '可回收与碳足迹' },
+    { key: 'safety', label: '法规安全', hint: '认证与有害物质' }
+  ];
+  const DIM_KEYS = DIMS.map(function (d) { return d.key; });
+
+  const SCENARIOS = [
+    { id: 'home', name: '家用日常', desc: '均衡配置，成本与耐用兼顾', mult: {} },
+    { id: 'value', name: '性价比优先', desc: '成本敏感，压材料与加工成本', mult: { cost: 1.5, feel: 0.9 } },
+    { id: 'gift', name: '送礼体面', desc: '外观质感与安全认证优先', mult: { feel: 1.6, safety: 1.2 } },
+    { id: 'pro', name: '专业耐用', desc: '强度与安全优先', mult: { strength: 1.4, safety: 1.3 } },
+    { id: 'humid', name: '潮湿 / 沿海', desc: '巴西沿海高湿，耐候优先', mult: { weather: 1.6, strength: 1.15 } }
+  ];
+
+  const TIERS = [
+    { id: 'entry', name: '入门', maxTier: 1, desc: '成本优先，允许非承载件降级' },
+    { id: 'standard', name: '标准', maxTier: 2, desc: '主力款，关键件用中档材料' },
+    { id: 'flagship', name: '旗舰', maxTier: 3, desc: '卖点优先，可用高档材料' }
+  ];
+
+  /* 部件角色 → 需求画像默认值（1-5） */
+  const ROLE_PROFILES = {
+    '结构件': { strength: 5, cost: 4, weather: 3, process: 3, safety: 3, feel: 2, light: 3, eco: 2 },
+    '功能件': { strength: 3, cost: 3, weather: 3, process: 4, safety: 4, feel: 2, light: 3, eco: 2 },
+    '外观件': { feel: 5, cost: 4, weather: 3, process: 4, safety: 3, strength: 2, light: 3, eco: 2 },
+    '软性件': { feel: 4, cost: 4, strength: 2, weather: 3, safety: 3, process: 3, light: 3, eco: 2 },
+    '表面处理': { weather: 5, cost: 3, feel: 3, safety: 4, strength: 2, process: 3, light: 4, eco: 2 },
+    '电子件': { safety: 5, cost: 3, process: 3, strength: 2, weather: 3, feel: 2, light: 4, eco: 2 },
+    '紧固件': { strength: 4, cost: 4, weather: 4, safety: 3, process: 3, feel: 2, light: 4, eco: 2 },
+    '包装': { cost: 5, eco: 3, safety: 3, strength: 2, light: 4, process: 4, feel: 1, weather: 2 }
+  };
+
+  const COST_TIER_LABEL = { 1: '低', 2: '中', 3: '高' };
+  const COST_POINTS = { 1: 25, 2: 55, 3: 85 };
+  const WEIGHT_POINTS = { '轻': 33, '中': 66, '重': 100 };
+  /* 材料成本 → 单台制造成本（加工 + 装配 + 物流损耗的粗略系数；可在报告里覆盖说明） */
+  const PROCESS_MULTIPLIER = 1.4;
+
+  /* 部件角色 → 可用材料族；部件自带 families 时优先（族外材料不参与选配） */
+  const ROLE_FAMILIES = {
+    '结构件': ['金属', '板材', '塑料'],
+    '功能件': ['金属', '塑料', '橡胶/弹性体', '电子/磁材'],
+    '外观件': ['塑料', '金属', '板材'],
+    '软性件': ['软性材料', '橡胶/弹性体', '塑料'],
+    '表面处理': ['表面处理'],
+    '电子件': ['电子/磁材', '塑料'],
+    '紧固件': ['金属'],
+    '包装': ['包装']
+  };
+
+  function familiesFor(part) {
+    if (part && Array.isArray(part.families) && part.families.length) return part.families;
+    return ROLE_FAMILIES[(part && part.role) || ''] || null;
+  }
+
+  /* 过滤到允许的材料：part.candidates 白名单优先，其次按材料族；为空则退回全体，避免无解 */
+  function candidateMaterials(materials, part) {
+    const list = materials || [];
+    if (part && Array.isArray(part.candidates) && part.candidates.length) {
+      const picked = list.filter(function (m) { return part.candidates.indexOf(m.id) >= 0; });
+      if (picked.length) return picked;
+    }
+    const fam = familiesFor(part);
+    if (!fam) return list.slice();
+    const out = list.filter(function (m) { return fam.indexOf(m.family) >= 0; });
+    return out.length ? out : list.slice();
+  }
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function num(v, dft) { const n = Number(v); return isFinite(n) ? n : dft; }
+  function round1(v) { return Math.round(v * 10) / 10; }
+  function costPoints(tier) { return COST_POINTS[tier] || 55; }
+  function weightPoints(feel) { return WEIGHT_POINTS[feel] || 66; }
+
+  /* 需求画像：缺失维度用角色默认值填充并夹到 1-5 */
+  function normalizeRequirement(req, role) {
+    const base = ROLE_PROFILES[role] || ROLE_PROFILES['功能件'];
+    const out = {};
+    DIM_KEYS.forEach(function (k) {
+      out[k] = clamp(num(req && req[k], base[k] == null ? 3 : base[k]), 1, 5);
+    });
+    return out;
+  }
+
+  function withMultiplier(req, mult) {
+    const out = {};
+    DIM_KEYS.forEach(function (k) {
+      out[k] = clamp(num(req[k], 1) * num(mult && mult[k], 1), 0.5, 9);
+    });
+    return out;
+  }
+
+  /* 单材料匹配分：0-100，加权能力占加权满分的比例 */
+  function scoreMaterial(requirement, properties, mult) {
+    const req = withMultiplier(requirement || {}, mult || {});
+    let sumW = 0;
+    let sum = 0;
+    const breakdown = DIMS.map(function (d) {
+      const w = req[d.key] || 1;
+      const cap = clamp(num(properties && properties[d.key], 1), 1, 5);
+      sumW += w;
+      sum += w * cap;
+      return { key: d.key, label: d.label, weight: round1(w), cap: cap };
+    });
+    return {
+      score: sumW ? Math.round((100 * sum) / (sumW * 5)) : 0,
+      breakdown: breakdown
+    };
+  }
+
+  /* 排序：得分高优先；同分时成本档低优先 */
+  function rankMaterials(materials, requirement, mult, opts) {
+    const filter = (opts && opts.maxTier) ? function (m) { return m.costTier <= opts.maxTier; } : function () { return true; };
+    const list = [];
+    (materials || []).forEach(function (m) {
+      if (!filter(m)) return;
+      const s = scoreMaterial(requirement, m.properties, mult);
+      list.push({ material: m, score: s.score, breakdown: s.breakdown });
+    });
+    list.sort(function (a, b) {
+      return (b.score - a.score) || (a.material.costTier - b.material.costTier);
+    });
+    return list;
+  }
+
+  /* 可解释理由：首要要求 + 最大短板 */
+  function describe(requirement, material, mult) {
+    const s = scoreMaterial(requirement, material.properties, mult);
+    const byWeight = s.breakdown.slice().sort(function (a, b) { return b.weight - a.weight; });
+    const top = byWeight[0];
+    const gaps = s.breakdown.map(function (b) {
+      return { key: b.key, label: b.label, weight: b.weight, cap: b.cap, gap: b.weight * (5 - b.cap) };
+    }).sort(function (a, b) { return b.gap - a.gap; });
+    const worst = gaps[0];
+    const band = s.score >= 85 ? '匹配度高' : s.score >= 70 ? '匹配度中上' : s.score >= 55 ? '勉强可用' : '匹配度偏低';
+    let text = top.label + '是首要要求（权重 ' + round1(top.weight) + '），' + material.name + ' 该项 ' + top.cap + '/5，' + band;
+    if (worst && worst.cap <= 2 && worst.gap > 1) {
+      text += '；最大短板是' + worst.label + ' ' + worst.cap + '/5';
+    } else if (worst && worst.gap > 2) {
+      text += '；' + worst.label + '（' + worst.cap + '/5）是相对弱项';
+    }
+    return { score: s.score, text: text, top: top ? top.key : '', worst: worst ? worst.key : '' };
+  }
+
+  /* 约束对需求画像的加权影响（只作用于匹配角色） */
+  function withConstraintEffects(req, constraints, activeIds, part) {
+    const out = {};
+    DIM_KEYS.forEach(function (k) { out[k] = num(req[k], 1); });
+    const active = activeIds || [];
+    (constraints || []).forEach(function (c) {
+      if (active.indexOf(c.id) < 0) return;
+      if (!c.effect || !c.roles || c.roles.indexOf(part.role) < 0) return;
+      Object.keys(c.effect).forEach(function (k) {
+        out[k] = clamp(num(out[k], 1) + c.effect[k], 1, 5);
+      });
+    });
+    return out;
+  }
+
+  /* 约束校验：只对 minCapability 类做硬校验，其它记为设计假设 */
+  function evaluateConstraints(product, scheme, materials, activeIds) {
+    const active = activeIds || [];
+    const matById = {};
+    (materials || []).forEach(function (m) { matById[m.id] = m; });
+    const partById = {};
+    ((product && product.components) || []).forEach(function (p) { partById[p.id] = p; });
+    const risks = [];
+    const assumptions = [];
+    (product && product.constraints ? product.constraints : []).forEach(function (c) {
+      if (active.indexOf(c.id) < 0) return;
+      if (c.type === 'minCapability' && c.dim && c.min) {
+        (scheme.entries || []).forEach(function (e) {
+          const part = partById[e.componentId];
+          const mat = matById[e.materialId];
+          if (!part || !mat) return;
+          if ((c.roles || []).indexOf(part.role) < 0) return;
+          const cap = num(mat.properties && mat.properties[c.dim], 0);
+          if (cap < c.min) {
+            risks.push({
+              level: 'high',
+              text: c.label + '：' + part.name + ' 选用的 ' + mat.name + ' 在「' + dimLabel(c.dim) + '」只有 ' + cap + '/5，低于要求的 ' + c.min + '/5'
+            });
+          }
+        });
+      } else if (c.note) {
+        assumptions.push({ id: c.id, label: c.label, note: c.note });
+      }
+    });
+    return { risks: risks, assumptions: assumptions };
+  }
+
+  function dimLabel(key) {
+    for (let i = 0; i < DIMS.length; i += 1) if (DIMS[i].key === key) return DIMS[i].label;
+    return key;
+  }
+
+  /* 生成单套方案（tier + scenario + budget + constraints） */
+  function buildScheme(product, materials, opts) {
+    const options = opts || {};
+    let tier = TIERS[1];
+    for (let i = 0; i < TIERS.length; i += 1) if (TIERS[i].id === options.tier) tier = TIERS[i];
+    let scenario = SCENARIOS[0];
+    for (let i = 0; i < SCENARIOS.length; i += 1) if (SCENARIOS[i].id === options.scenario) scenario = SCENARIOS[i];
+    const active = options.constraints || [];
+    const parts = ((product && product.components) || []).filter(function (c) { return c.kind !== 'group'; });
+    if (!parts.length) throw new Error('产品没有可评分的配件');
+
+    const totalImp = parts.reduce(function (s, p) { return s + (p.importance || 1); }, 0);
+
+    const plan = {};
+    parts.forEach(function (p) {
+      const base = normalizeRequirement(p.requirement, p.role);
+      const req = withConstraintEffects(base, product.constraints, active, p);
+      /* 先按材料族过滤，再套成本档；族内没有低档材料时放宽档位，绝不跨族 */
+      const famCand = candidateMaterials(materials || [], p);
+      const eligible = famCand.filter(function (m) { return m.costTier <= tier.maxTier; });
+      const ranked = rankMaterials(eligible.length ? eligible : famCand, req, scenario.mult);
+      /* 族内没有该档材料时放宽档位，但绝不跨族；用 relaxed 标记以便在方案里明示 */
+      plan[p.id] = { part: p, req: req, ranked: ranked, relaxed: eligible.length === 0 && famCand.length > 0 };
+    });
+
+    const order = parts.slice().sort(function (a, b) { return (b.importance || 1) - (a.importance || 1); });
+    const budget = clamp(num(options.budget, 60), 0, 100);
+    const capPoints = budget * totalImp;
+    let spent = 0;
+    const picked = {};
+    const notes = [];
+
+    order.forEach(function (p, idx) {
+      const entry = plan[p.id];
+      const rest = order.slice(idx + 1);
+      const reserve = rest.reduce(function (s, x) { return s + 25 * (x.importance || 1); }, 0);
+      const allowance = capPoints - spent - reserve;
+      const imp = p.importance || 1;
+      let pick = null;
+      for (let i = 0; i < entry.ranked.length; i += 1) {
+        if (costPoints(entry.ranked[i].material.costTier) * imp <= allowance) { pick = entry.ranked[i]; break; }
+      }
+      if (!pick) {
+        const cheap = entry.ranked.slice().sort(function (a, b) {
+          return (costPoints(a.material.costTier) - costPoints(b.material.costTier)) || (b.score - a.score);
+        })[0];
+        pick = cheap;
+        notes.push({
+          level: 'warn',
+          text: p.name + '：受预算约束，已换成成本档「' + COST_TIER_LABEL[pick.material.costTier] + '」的 ' + pick.material.name + '（匹配分 ' + pick.score + '）'
+        });
+      }
+      spent += costPoints(pick.material.costTier) * imp;
+      picked[p.id] = pick;
+      if (plan[p.id].relaxed) {
+        notes.push({
+          level: 'info',
+          text: p.name + '：材料族内没有低档材料，已放宽到「' + COST_TIER_LABEL[pick.material.costTier] + '」档的 ' + pick.material.name + '（匹配分 ' + pick.score + '）'
+        });
+      }
+    });
+
+    const entries = parts.map(function (p) {
+      const pick = picked[p.id];
+      const req = plan[p.id].req;
+      const desc = describe(req, pick.material, scenario.mult);
+      return {
+        componentId: p.id,
+        materialId: pick.material.id,
+        score: desc.score,
+        text: desc.text,
+        requirement: req
+      };
+    });
+
+    const scheme = {
+      id: 'sc-' + (product.id || 'p') + '-' + tier.id,
+      productId: product.id,
+      tier: tier.id,
+      tierName: tier.name,
+      scenario: scenario.id,
+      scenarioName: scenario.name,
+      budget: budget,
+      constraints: active,
+      entries: entries,
+      notes: notes,
+      summary: {},
+      risks: [],
+      assumptions: []
+    };
+    return summarize(product, scheme, materials);
+  }
+
+  /* 汇总指数 + 约束校验 */
+  function summarize(product, scheme, materials) {
+    const matById = {};
+    (materials || []).forEach(function (m) { matById[m.id] = m; });
+    const parts = ((product && product.components) || []).filter(function (c) { return c.kind !== 'group'; });
+    const partById = {};
+    parts.forEach(function (p) { partById[p.id] = p; });
+    const totalImp = parts.reduce(function (s, p) { return s + (p.importance || 1); }, 0) || 1;
+    let cost = 0;
+    let weight = 0;
+    let feel = 0;
+    let strength = 0;
+    (scheme.entries || []).forEach(function (e) {
+      const p = partById[e.componentId];
+      const m = matById[e.materialId];
+      if (!p || !m) return;
+      const imp = p.importance || 1;
+      cost += costPoints(m.costTier) * imp;
+      weight += weightPoints(m.weightFeel) * imp;
+      feel += ((m.properties.feel || 1) / 5) * 100 * imp;
+      strength += ((m.properties.strength || 1) / 5) * 100 * imp;
+    });
+    scheme.summary = {
+      costIndex: Math.round(cost / totalImp),
+      weightIndex: Math.round(weight / totalImp),
+      feelIndex: Math.round(feel / totalImp),
+      strengthIndex: Math.round(strength / totalImp)
+    };
+    const check = evaluateConstraints(product, scheme, materials, scheme.constraints || []);
+    const risks = check.risks || [];
+    scheme.risks = risks.slice(0, 5);
+    if (risks.length > 5) {
+      scheme.risks.push({ level: 'info', text: '另有 ' + (risks.length - 5) + ' 项同类型约束风险，详见报告或逐项复核' });
+    }
+    scheme.assumptions = check.assumptions;
+    scheme.cost = evaluateCost(product, scheme, materials);
+    return scheme;
+  }
+
+  /* 三档一次生成 */
+  function generateSchemeSet(product, materials, opts) {
+    const base = opts || {};
+    const list = TIERS.map(function (t) {
+      return buildScheme(product, materials, {
+        tier: t.id,
+        scenario: base.scenario || 'home',
+        budget: base.budget == null ? 60 : base.budget,
+        constraints: base.constraints || []
+      });
+    });
+    return {
+      productId: product.id,
+      scenario: base.scenario || 'home',
+      budget: base.budget == null ? 60 : base.budget,
+      constraints: base.constraints || [],
+      generatedAt: new Date().toISOString(),
+      schemes: list
+    };
+  }
+
+  /* 替换方案中的单个部件材料后重算 */
+  function swapSchemeMaterial(product, scheme, materials, componentId, materialId) {
+    let found = false;
+    let target = null;
+    for (let i = 0; i < materials.length; i += 1) if (materials[i].id === materialId) target = materials[i];
+    if (!target) return scheme;
+    scheme.entries.forEach(function (e) {
+      if (e.componentId !== componentId) return;
+      e.materialId = materialId;
+      const part = product.components.filter(function (p) { return p.id === componentId; })[0];
+      const desc = describe(normalizeRequirement(part && part.requirement, part && part.role), target, null);
+      e.score = desc.score;
+      e.text = desc.text;
+      found = true;
+    });
+    if (!found) return scheme;
+    return summarize(product, scheme, materials);
+  }
+
+  /* ---------- 成本与毛利（单价数据来自 data.economics.js，缺省返回 0） ---------- */
+  function economics() {
+    return globalThis.TD_ECON || { materials: {}, parts: {} };
+  }
+
+  /* 把价格 / 密度 / 件重合并进内存数据（导入的 JSON 缺这些字段时也能算成本） */
+  function applyEconomics(materials, products) {
+    const eco = economics();
+    const byId = {};
+    (materials || []).forEach(function (m) { byId[m.id] = m; });
+    (materials || []).forEach(function (m) {
+      const e = eco.materials[m.id];
+      if (!e) return;
+      if (m.pricePerKg == null) m.pricePerKg = e.pricePerKg;
+      if (m.density == null) m.density = e.density;
+    });
+    (products || []).forEach(function (p) {
+      (p.components || []).forEach(function (c) {
+        const w = eco.parts[c.id];
+        if (w != null && c.weightKg == null) c.weightKg = w;
+        if (c.weightKg != null && c.baseDensity == null) {
+          const m = byId[c.materialId];
+          c.baseDensity = (m && m.density) || 1;
+        }
+      });
+    });
+    return { materials: materials, products: products };
+  }
+
+  function defaultDensity(material) {
+    return (material && material.density) || 1.5;
+  }
+
+  /* 换材料后的件重：按密度比缩放；表面处理按涂层重量固定 */
+  function entryWeightKg(part, material) {
+    if (!part.weightKg) return 0;
+    if ((part.role || '') === '表面处理') return part.weightKg;
+    const base = part.baseDensity || defaultDensity(material);
+    return part.weightKg * ((material.density || base) / base);
+  }
+
+  /* "R$ 899 – 1,299" → 1099 */
+  function parsePriceBand(band) {
+    const nums = String(band || '').replace(/R\$/g, '').match(/\d[\d.,]*/g) || [];
+    const values = nums.map(function (s) { return Number(s.replace(/\./g, '').replace(/,/g, '')); })
+      .filter(function (n) { return isFinite(n) && n > 0; });
+    if (!values.length) return 0;
+    return Math.round(values.reduce(function (a, b) { return a + b; }, 0) / values.length);
+  }
+
+  function evaluateCost(product, scheme, materials) {
+    const matById = {};
+    (materials || []).forEach(function (m) { matById[m.id] = m; });
+    const partById = {};
+    ((product && product.components) || []).forEach(function (p) { partById[p.id] = p; });
+    let materialCost = 0;
+    let totalWeight = 0;
+    (scheme.entries || []).forEach(function (e) {
+      const p = partById[e.componentId];
+      const m = matById[e.materialId];
+      if (!p || !m || !m.pricePerKg) return;
+      const w = entryWeightKg(p, m) * (p.qty || 1);
+      totalWeight += w;
+      materialCost += w * m.pricePerKg;
+    });
+    const unitCost = materialCost * PROCESS_MULTIPLIER;
+    const price = (product && (product.targetPrice || parsePriceBand(product.priceBand))) || 0;
+    const margin = price ? price - unitCost : null;
+    return {
+      material: Math.round(materialCost),
+      unit: Math.round(unitCost),
+      price: price || null,
+      margin: margin == null ? null : Math.round(margin),
+      marginPct: margin == null || !price ? null : Math.round((margin / price) * 100),
+      weightKg: Math.round(totalWeight * 10) / 10
+    };
+  }
+
+  /* CSV：逗号、引号、换行都转义 */
+  function toCSV(rows) {
+    return (rows || []).map(function (row) {
+      return (row || []).map(function (cell) {
+        const s = String(cell == null ? '' : cell);
+        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(',');
+    }).join('\r\n');
+  }
+
+  function escHTML(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* 独立可打印报告（内联样式，浏览器直接打印成 PDF） */
+  function standaloneReport(product, schemeSet, materials, opts) {
+    const o = opts || {};
+    const matById = {};
+    (materials || []).forEach(function (m) { matById[m.id] = m; });
+    const parts = ((product && product.components) || []).filter(function (c) { return c.kind !== 'group'; });
+    const partById = {};
+    parts.forEach(function (p) { partById[p.id] = p; });
+    const schemes = (schemeSet && schemeSet.schemes) || [];
+
+    function rows() {
+      return parts.map(function (p) {
+        const cells = schemes.map(function (s) {
+          const e = (s.entries || []).filter(function (x) { return x.componentId === p.id; })[0];
+          if (!e) return '—';
+          const m = matById[e.materialId];
+          return (m ? m.name : e.materialId) + '（' + e.score + '）';
+        });
+        return [p.name, p.role, p.qty || 1].concat(cells);
+      });
+    }
+
+    const header = ['部件', '角色', '数量'].concat(schemes.map(function (s) { return s.tierName; }));
+    const tableRows = rows();
+    const market = product.market || '巴西';
+    const date = new Date().toLocaleDateString('zh-CN');
+    const notes = (product.marketNotes || []).map(function (n) {
+      return '<li><b>' + escHTML(n.label) + '</b>：' + escHTML(n.value) + '</li>';
+    }).join('');
+    const specRows = Object.keys(product.specs || {}).map(function (k) {
+      return '<tr><td>' + escHTML(k) + '</td><td>' + escHTML(product.specs[k]) + '</td></tr>';
+    }).join('');
+    const headCells = header.map(function (h) { return '<th>' + escHTML(h) + '</th>'; }).join('');
+    const bodyRows = tableRows.map(function (r) {
+      return '<tr>' + r.map(function (c) { return '<td>' + escHTML(c) + '</td>'; }).join('') + '</tr>';
+    }).join('');
+    const riskList = schemes.map(function (s) {
+      const risks = (s.risks || []).map(function (r) { return '<li class="risk">' + escHTML(r.text) + '</li>'; }).join('');
+      const assumes = (s.assumptions || []).map(function (a) { return '<li class="note">' + escHTML(a.label) + '：' + escHTML(a.note) + '</li>'; }).join('');
+      const warns = (s.notes || []).map(function (n) { return '<li class="note">' + escHTML(n.text) + '</li>'; }).join('');
+      return '<div class="block"><h3>' + escHTML(s.tierName) + ' · ' + escHTML(s.scenarioName) + '</h3>' +
+        '<p class="meta">单台成本 R$ ' + (s.cost ? s.cost.unit : '—') + ' · 毛利率 ' + (s.cost && s.cost.marginPct != null ? s.cost.marginPct + '%' : '—') +
+        ' · 净重 ' + (s.cost ? s.cost.weightKg : '—') + ' kg</p>' +
+        '<p class="meta">成本指数 ' + s.summary.costIndex + ' / 重量指数 ' + s.summary.weightIndex +
+        ' / 质感指数 ' + s.summary.feelIndex + ' / 强度指数 ' + s.summary.strengthIndex + '</p>' +
+        (risks ? '<ul>' + risks + '</ul>' : '') +
+        (warns ? '<ul>' + warns + '</ul>' : '') +
+        (assumes ? '<ul>' + assumes + '</ul>' : '') +
+        '</div>';
+    }).join('');
+
+    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>' + escHTML(product.name) + ' · 拆解报告</title>' +
+      '<style>body{font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;color:#1f2328;margin:32px;line-height:1.55}' +
+      'h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 10px;border-left:4px solid #ff6b35;padding-left:8px}' +
+      'h3{font-size:14px;margin:16px 0 6px}.meta{color:#6b7280;font-size:12px;margin:0 0 6px}' +
+      'table{border-collapse:collapse;width:100%;font-size:12px}td,th{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}' +
+      'th{background:#f6f7f9}ul{margin:4px 0 10px 18px;padding:0;font-size:12px}.risk{color:#b91c1c}.note{color:#6b7280}' +
+      '.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}footer{margin-top:28px;color:#9ca3af;font-size:11px;border-top:1px solid #e5e7eb;padding-top:10px}' +
+      '@media print{body{margin:12mm}}</style></head><body>' +
+      '<h1>' + escHTML(product.name) + ' · 拆解与选配报告</h1>' +
+      '<p class="meta">市场：' + escHTML(market) + ' · 品类：' + escHTML(product.categoryName || product.subCategory || '') + ' · 生成日期：' + escHTML(date) + '</p>' +
+      '<h2>一、产品概览</h2><div class="grid"><div><table>' +
+      '<tr><th>品牌</th><td>' + escHTML(product.brand || '—') + '</td></tr>' +
+      '<tr><th>价格带</th><td>' + escHTML(product.priceBand || '—') + '</td></tr>' +
+      '<tr><th>定位</th><td>' + escHTML(product.positioning || '—') + '</td></tr>' +
+      '<tr><th>目标用户</th><td>' + escHTML(product.targetUser || '—') + '</td></tr>' +
+      '<tr><th>竞品</th><td>' + escHTML((product.competitors || []).join('、') || '—') + '</td></tr>' +
+      '</table></div><div><table>' + specRows + '</table></div></div>' +
+      '<h2>二、市场与合规备注</h2><ul>' + notes + '</ul>' +
+      '<h2>三、配件拆解与选配对比</h2><table><thead><tr>' + headCells + '</tr></thead><tbody>' + bodyRows + '</tbody></table>' +
+      '<h2>四、方案指数与风险</h2>' + riskList +
+      '<footer>数据口径：材料评分为 1-5 定性打分，用于配置取舍而非物理验证；巴西法规项需按实际 NCM / 认证要求复核。本报告由拆解台生成。</footer>' +
+      '</body></html>';
+  }
+
+  return {
+    DIMS: DIMS,
+    DIM_KEYS: DIM_KEYS,
+    SCENARIOS: SCENARIOS,
+    TIERS: TIERS,
+    ROLE_PROFILES: ROLE_PROFILES,
+    ROLE_FAMILIES: ROLE_FAMILIES,
+    familiesFor: familiesFor,
+    candidateMaterials: candidateMaterials,
+    PROCESS_MULTIPLIER: PROCESS_MULTIPLIER,
+    parsePriceBand: parsePriceBand,
+    applyEconomics: applyEconomics,
+    entryWeightKg: entryWeightKg,
+    evaluateCost: evaluateCost,
+    COST_POINTS: COST_POINTS,
+    COST_TIER_LABEL: COST_TIER_LABEL,
+    dimLabel: dimLabel,
+    normalizeRequirement: normalizeRequirement,
+    scoreMaterial: scoreMaterial,
+    rankMaterials: rankMaterials,
+    describe: describe,
+    buildScheme: buildScheme,
+    summarize: summarize,
+    generateSchemeSet: generateSchemeSet,
+    swapSchemeMaterial: swapSchemeMaterial,
+    evaluateConstraints: evaluateConstraints,
+    toCSV: toCSV,
+    escHTML: escHTML,
+    standaloneReport: standaloneReport
+  };
+});

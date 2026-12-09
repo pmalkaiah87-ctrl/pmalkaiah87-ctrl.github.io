@@ -1,0 +1,675 @@
+/* 拆解台 · 应用层：状态、路由、事件代理 */
+(function () {
+  'use strict';
+  const C = window.TDCore;
+  const S = window.TDStore;
+  const V = window.TDViews;
+  const app = document.getElementById('app');
+  const drawerEl = document.getElementById('drawer');
+  const modalEl = document.getElementById('modal');
+  const toastEl = document.getElementById('toast');
+
+  let state = null;
+  const ui = {
+    cat: 'all',
+    family: 'all',
+    matView: 'table',
+    modelTier: 'standard',
+    selectedPart: null,
+    expanded: {},
+    matById: {},
+    drawerMat: null,
+    modal: null,
+    importPlan: null,
+    importFileName: '',
+    route: { name: 'products' },
+    lastRouteKey: ''
+  };
+
+  function seedState() {
+    return {
+      products: S.clone(window.TD_SEED.products),
+      materials: S.clone(window.TD_MATERIALS),
+      schemeSets: {}
+    };
+  }
+
+  function persist() { S.saveAll(state); }
+
+  function getProduct(id) {
+    for (let i = 0; i < state.products.length; i += 1) if (state.products[i].id === id) return state.products[i];
+    return null;
+  }
+
+  function currentProduct() {
+    return ui.route.id ? getProduct(ui.route.id) : null;
+  }
+
+  function val(id) {
+    const el = document.getElementById(id);
+    return el ? el.value.trim() : '';
+  }
+
+  function numVal(id, dft) {
+    const n = Number(val(id));
+    return isFinite(n) ? n : dft;
+  }
+
+  function toast(message) {
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
+    clearTimeout(toastEl._timer);
+    toastEl._timer = setTimeout(function () { toastEl.classList.remove('show'); }, 2200);
+  }
+
+  /* ---------- 路由 ---------- */
+  function parseRoute() {
+    const raw = location.hash.replace(/^#/, '');
+    const seg = raw.split('/').filter(Boolean);
+    if (seg[0] === 'product' && seg[1]) return { name: 'product', id: seg[1] };
+    if (seg[0] === 'materials') return { name: 'materials' };
+    if (seg[0] === 'workshop' && seg[1]) return { name: 'workshop', id: seg[1] };
+    if (seg[0] === 'report' && seg[1]) return { name: 'report', id: seg[1] };
+    if (seg[0] === 'compare' && seg[1]) return { name: 'compare', id: seg[1] };
+    if (seg[0] === 'model' && seg[1]) return { name: 'model', id: seg[1] };
+    if (seg[0] === 'import') return { name: 'import' };
+    return { name: 'products' };
+  }
+
+  function routeKey(r) { return r.name + ':' + (r.id || ''); }
+
+  function render() {
+    const route = parseRoute();
+    const isNewRoute = routeKey(route) !== ui.lastRouteKey;
+    ui.route = route;
+    ui.lastRouteKey = routeKey(route);
+
+    let html = '';
+    if (route.name === 'product') html = V.productPage(state, ui, route.id);
+    else if (route.name === 'materials') html = V.materialsPage(state, ui);
+    else if (route.name === 'workshop') html = V.workshopPage(state, ui, route.id);
+    else if (route.name === 'report') html = V.reportPage(state, ui, route.id);
+    else if (route.name === 'compare') html = V.comparePage(state, ui, route.id);
+    else if (route.name === 'model') html = V.modelPage(state, ui, route.id);
+    else if (route.name === 'import') html = V.importPage(state, ui, ui.importPlan);
+    else html = V.productsPage(state, ui);
+
+    const y = window.scrollY;
+    app.innerHTML = html;
+    window.scrollTo(0, isNewRoute ? 0 : y);
+
+    document.querySelectorAll('[data-nav]').forEach(function (a) {
+      a.classList.toggle('on', a.getAttribute('data-nav') === (route.name === 'materials' ? 'materials' : 'products'));
+    });
+
+    if (route.name === 'report') {
+      const p = getProduct(route.id);
+      const set = state.schemeSets[route.id];
+      const frame = document.getElementById('report-frame');
+      if (p && set && frame) frame.srcdoc = C.standaloneReport(p, set, state.materials);
+    }
+    renderDrawer();
+  }
+
+  /* ---------- 抽屉 / 弹窗 ---------- */
+  function renderDrawer() {
+    if (!ui.drawerMat) {
+      drawerEl.classList.remove('open');
+      drawerEl.innerHTML = '';
+      return;
+    }
+    const m = state.materials.filter(function (x) { return x.id === ui.drawerMat; })[0];
+    if (!m) { ui.drawerMat = null; drawerEl.classList.remove('open'); return; }
+    drawerEl.innerHTML = '<div class="drawer-panel">' + V.materialDrawer(state, m) + '</div>';
+    drawerEl.classList.add('open');
+  }
+
+  function openPartModal(parentId) {
+    const product = currentProduct();
+    const parent = product && parentId ? product.components.filter(function (c) { return c.id === parentId; })[0] : null;
+    ui.modal = { kind: 'part', parentId: parentId || '' };
+    modalEl.innerHTML = '<div class="modal-card">' + V.partModal(state, parent) + '</div>';
+    modalEl.classList.add('open');
+  }
+
+  function openProductModal(product) {
+    ui.modal = { kind: 'product', product: product || null };
+    modalEl.innerHTML = '<div class="modal-card">' + V.productModal(state, product || null) + '</div>';
+    modalEl.classList.add('open');
+  }
+
+  function closeModal() {
+    ui.modal = null;
+    modalEl.classList.remove('open');
+    modalEl.innerHTML = '';
+  }
+
+  /* ---------- 部件操作 ---------- */
+  function refreshPartPreview() {
+    const scoreEl = document.getElementById('live-score');
+    if (!scoreEl) return;
+    const sel = document.getElementById('edit-part-material');
+    const mat = sel ? state.materials.filter(function (m) { return m.id === sel.value; })[0] : null;
+    const req = {};
+    document.querySelectorAll('[data-req]').forEach(function (inp) { req[inp.getAttribute('data-req')] = Number(inp.value); });
+    if (!mat) {
+      scoreEl.className = 'live-score na';
+      scoreEl.innerHTML = '<b>—</b><span>未绑定材料，先选一个看匹配度</span>';
+      return;
+    }
+    const score = C.scoreMaterial(req, mat.properties, null).score;
+    const desc = C.describe(req, mat, null);
+    scoreEl.className = 'live-score ' + V.scoreClass(score);
+    scoreEl.innerHTML = '<b>' + score + '</b><span>' + C.escHTML(desc.text) + '</span>';
+    document.querySelectorAll('.alt').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-mat') === sel.value);
+    });
+  }
+
+  function savePart() {
+    const product = currentProduct();
+    if (!product) return;
+    const part = product.components.filter(function (c) { return c.id === ui.selectedPart; })[0];
+    if (!part) return;
+    part.name = val('edit-part-name') || part.name;
+    part.role = val('edit-part-role') || part.role;
+    part.qty = numVal('edit-part-qty', 1);
+    part.importance = numVal('edit-part-imp', 3);
+    part.materialId = val('edit-part-material');
+    part.note = val('edit-part-note');
+    part.requirement = {};
+    document.querySelectorAll('[data-req]').forEach(function (inp) {
+      part.requirement[inp.getAttribute('data-req')] = Number(inp.value);
+    });
+    persist();
+    toast('已保存：' + part.name);
+    render();
+  }
+
+  function removePart(id) {
+    const product = currentProduct();
+    if (!product) return;
+    const targets = {};
+    targets[id] = true;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      product.components.forEach(function (c) {
+        if (c.parentId && targets[c.parentId] && !targets[c.id]) { targets[c.id] = true; changed = true; }
+      });
+    }
+    product.components = product.components.filter(function (c) { return !targets[c.id]; });
+    if (targets[ui.selectedPart]) ui.selectedPart = null;
+    persist();
+    render();
+    toast('已删除配件');
+  }
+
+  function addNewPart(parentId) {
+    const product = currentProduct();
+    if (!product) return;
+    const name = val('np-name');
+    if (!name) { toast('先填配件名称'); return; }
+    const role = val('np-role') || '功能件';
+    const materialId = val('np-material');
+    const requirement = {};
+    const profile = C.ROLE_PROFILES[role] || C.ROLE_PROFILES['功能件'];
+    C.DIM_KEYS.forEach(function (k) { requirement[k] = profile[k]; });
+    const part = {
+      id: 'c-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1000),
+      parentId: parentId || '',
+      kind: 'part',
+      name: name,
+      role: role,
+      qty: Math.max(1, numVal('np-qty', 1)),
+      importance: Math.max(1, Math.min(5, numVal('np-imp', 3))),
+      materialId: materialId,
+      requirement: requirement,
+      note: ''
+    };
+    product.components.push(part);
+    if (parentId) ui.expanded[parentId] = true;
+    ui.selectedPart = part.id;
+    persist();
+    closeModal();
+    render();
+    toast('已添加：' + name);
+  }
+
+  /* ---------- 产品操作 ---------- */
+  function saveProduct(editingId) {
+    const name = val('m-name');
+    if (!name) { toast('产品名不能为空'); return; }
+    const category = val('m-category');
+    const cat = window.TD_SEED.categories.filter(function (c) { return c.id === category; })[0];
+    const data = {
+      name: name,
+      brand: val('m-brand'),
+      category: category,
+      categoryName: cat ? cat.name : category,
+      subCategory: val('m-sub'),
+      priceBand: val('m-price'),
+      positioning: val('m-position'),
+      targetUser: val('m-target'),
+      competitors: val('m-competitors').split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean)
+    };
+    let product;
+    if (editingId) {
+      product = getProduct(editingId);
+      if (!product) return;
+      Object.keys(data).forEach(function (k) { product[k] = data[k]; });
+    } else {
+      product = Object.assign({
+        id: 'pr-' + Date.now().toString(36),
+        market: '巴西',
+        launchYear: 2026,
+        specs: {},
+        marketNotes: [],
+        constraints: [],
+        components: []
+      }, data);
+      state.products.push(product);
+    }
+    persist();
+    closeModal();
+    if (!editingId) location.hash = '#/product/' + product.id;
+    else render();
+    toast('已保存：' + product.name);
+  }
+
+  function deleteProduct(id) {
+    const p = getProduct(id);
+    if (!p) return;
+    if (!window.confirm('确定删除「' + p.name + '」？其配件与已生成方案会一起删除。')) return;
+    state.products = state.products.filter(function (x) { return x.id !== id; });
+    delete state.schemeSets[id];
+    persist();
+    location.hash = '#/products';
+    render();
+    toast('已删除产品');
+  }
+
+  /* ---------- 方案操作 ---------- */
+  function generateSchemes() {
+    const product = currentProduct();
+    if (!product) return;
+    const scenario = val('ws-scenario') || 'home';
+    const budget = numVal('ws-budget', 60);
+    const constraints = [];
+    document.querySelectorAll('input[name="ws-constraint"]:checked').forEach(function (i) { constraints.push(i.value); });
+    state.schemeSets[product.id] = C.generateSchemeSet(product, state.materials, {
+      scenario: scenario,
+      budget: budget,
+      constraints: constraints
+    });
+    persist();
+    render();
+    toast('已生成入门 / 标准 / 旗舰三档方案');
+  }
+
+  function swapMaterial(componentId, tier, materialId) {
+    const product = currentProduct();
+    if (!product || !state.schemeSets[product.id]) return;
+    const scheme = state.schemeSets[product.id].schemes.filter(function (s) { return s.tier === tier; })[0];
+    if (!scheme) return;
+    C.swapSchemeMaterial(product, scheme, state.materials, componentId, materialId);
+    persist();
+    render();
+  }
+
+  function safeName(name) {
+    return String(name || 'product').replace(/[\\/:*?"<>|\s]+/g, '_');
+  }
+
+  function exportReport() {
+    const product = currentProduct();
+    const set = state.schemeSets[product.id];
+    if (!product || !set) return;
+    S.download(safeName(product.name) + '-拆解报告.html', C.standaloneReport(product, set, state.materials), 'text/html;charset=utf-8');
+    toast('已导出 HTML 报告');
+  }
+
+  function exportCSV() {
+    const product = currentProduct();
+    const set = state.schemeSets[product.id];
+    if (!product || !set) return;
+    const schemes = set.schemes;
+    const parts = product.components.filter(function (c) { return c.kind === 'part'; });
+    const header = ['部件', '角色', '数量'].concat(schemes.map(function (s) { return s.tierName; }));
+    const rows = [header];
+    parts.forEach(function (p) {
+      const row = [p.name, p.role, p.qty || 1];
+      schemes.forEach(function (s) {
+        const e = s.entries.filter(function (x) { return x.componentId === p.id; })[0];
+        if (!e) { row.push('—'); return; }
+        const mat = state.materials.filter(function (m) { return m.id === e.materialId; })[0];
+        row.push((mat ? mat.name : e.materialId) + '（' + e.score + ' 分）');
+      });
+      rows.push(row);
+    });
+    S.download(safeName(product.name) + '-BOM对比.csv', '\ufeff' + C.toCSV(rows), 'text/csv;charset=utf-8');
+    toast('已导出 CSV（可被 Excel 打开）');
+  }
+
+  function printReport() {
+    const frame = document.getElementById('report-frame');
+    if (!frame || !frame.contentWindow) { toast('报告还没准备好'); return; }
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  }
+
+  /* ---------- 导入导出 ---------- */
+  function exportJSON() {
+    S.download('teardown-export-' + new Date().toISOString().slice(0, 10) + '.json', S.exportJSON(state), 'application/json;charset=utf-8');
+    toast('已导出 JSON 备份');
+  }
+
+  function importJSON(file) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      try {
+        const data = S.parseJSON(String(reader.result || ''));
+        if (!window.confirm('导入会覆盖当前产品、材料与方案，确定继续？')) return;
+        state = { products: data.products, materials: data.materials, schemeSets: data.schemeSets };
+        C.applyEconomics(state.materials, state.products);
+        persist();
+        ui.selectedPart = null;
+        ui.expanded = {};
+        location.hash = '#/products';
+        render();
+        toast('导入成功');
+      } catch (e) {
+        window.alert('导入失败：' + e.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ---------- BOM 导入 ---------- */
+  function downloadTemplate() {
+    S.download('BOM模板.csv', window.TDImport.templateCSV(), 'text/csv;charset=utf-8');
+    toast('已下载 CSV 模板');
+  }
+
+  function updateImportRow(index, patch) {
+    if (!ui.importPlan || !ui.importPlan.rows[index]) return;
+    Object.assign(ui.importPlan.rows[index], patch);
+    render();
+  }
+
+  async function loadBOMFile(file) {
+    if (!file) return;
+    toast('正在解析 ' + file.name + ' …');
+    try {
+      const matrix = await window.TDImport.parseFile(file);
+      const plan = window.TDImport.planImport(matrix, state.materials, C.ROLE_PROFILES);
+      plan.fileName = file.name.replace(/\.(csv|xlsx)$/i, '');
+      ui.importPlan = plan;
+      ui.importFileName = file.name;
+      if (location.hash !== '#/import') location.hash = '#/import';
+      else render();
+      if (plan.errors.length) toast('已解析 ' + plan.rows.length + ' 行，有 ' + plan.errors.length + ' 个问题待处理');
+      else toast('已解析 ' + plan.rows.length + ' 行，请逐件确认材料匹配');
+    } catch (e) {
+      toast('解析失败：' + e.message);
+    }
+  }
+
+  function commitImport() {
+    const plan = ui.importPlan;
+    if (!plan) return;
+    const name = val('imp-name');
+    if (!name) { toast('先填产品名称'); return; }
+    const bad = plan.rows.filter(function (r) { return r.errors.length || !r.matchedId || !r.confirmed; });
+    if (bad.length) { toast('还有 ' + bad.length + ' 行未确认或未匹配'); return; }
+    const catId = val('imp-category') || 'fitness';
+    const cat = window.TD_SEED.categories.filter(function (c) { return c.id === catId; })[0];
+    const stamp = Date.now().toString(36);
+    const groupBy = {};
+    const groups = plan.groups.map(function (g, i) {
+      const gid = 'g-imp-' + stamp + '-' + i;
+      groupBy[g] = gid;
+      return { id: gid, parentId: '', kind: 'group', name: g };
+    });
+    const parts = plan.rows.map(function (r, i) {
+      const profile = C.ROLE_PROFILES[r.role] || C.ROLE_PROFILES['结构件'];
+      const req = {};
+      C.DIM_KEYS.forEach(function (k) { req[k] = profile[k]; });
+      return {
+        id: 'p-imp-' + stamp + '-' + i,
+        parentId: groupBy[r.group] || '',
+        kind: 'part',
+        name: r.name,
+        role: r.role,
+        qty: r.qty,
+        importance: r.importance,
+        materialId: r.matchedId,
+        requirement: req,
+        weightKg: r.weightKg,
+        note: r.note,
+        source: 'import'
+      };
+    });
+    const product = {
+      id: 'pr-' + stamp,
+      name: name,
+      brand: '',
+      category: catId,
+      categoryName: cat ? cat.name : catId,
+      subCategory: '导入',
+      market: '',
+      priceBand: val('imp-price'),
+      positioning: '由 BOM 导入',
+      targetUser: '',
+      competitors: [],
+      specs: {},
+      marketNotes: [],
+      constraints: [],
+      components: groups.concat(parts)
+    };
+    state.products.push(product);
+    persist();
+    ui.importPlan = null;
+    ui.importFileName = '';
+    location.hash = '#/product/' + product.id;
+    toast('已导入：' + product.name);
+  }
+
+  /* ---------- 事件 ---------- */
+  document.addEventListener('click', function (e) {
+    const target = e.target;
+    if (target === modalEl) { closeModal(); return; }
+    if (target === drawerEl) { ui.drawerMat = null; renderDrawer(); return; }
+    const el = target.closest('[data-action]');
+    if (!el) return;
+    const action = el.getAttribute('data-action');
+    const id = el.getAttribute('data-id');
+
+    switch (action) {
+      case 'filter-cat': ui.cat = el.getAttribute('data-cat'); render(); break;
+      case 'filter-family': ui.family = el.getAttribute('data-family'); render(); break;
+      case 'mat-view': ui.matView = el.getAttribute('data-view'); render(); break;
+      case 'model-tier': ui.modelTier = el.getAttribute('data-tier'); render(); break;
+      case 'import-bom': {
+        const bom = document.getElementById('bom-import');
+        if (bom) bom.click();
+        break;
+      }
+      case 'download-template': downloadTemplate(); break;
+      case 'import-reset': ui.importPlan = null; render(); break;
+      case 'import-confirm-all':
+        (ui.importPlan ? ui.importPlan.rows : []).forEach(function (r) {
+          if (r.matchedId && !r.errors.length) r.confirmed = true;
+        });
+        render();
+        break;
+      case 'import-commit': commitImport(); break;
+      case 'toggle-node':
+        ui.expanded[id] = !(ui.expanded[id] !== false);
+        render();
+        break;
+      case 'select-part':
+        ui.selectedPart = id;
+        render();
+        break;
+      case 'add-part':
+      case 'add-child':
+        openPartModal(el.getAttribute('data-parent') || id || '');
+        break;
+      case 'save-part': savePart(); break;
+      case 'delete-part':
+        if (window.confirm('删除这个配件及其子配件？')) removePart(id);
+        break;
+      case 'use-material': {
+        const sel = document.getElementById('edit-part-material');
+        if (sel) { sel.value = el.getAttribute('data-mat'); refreshPartPreview(); }
+        break;
+      }
+      case 'new-product': openProductModal(null); break;
+      case 'edit-product': openProductModal(getProduct(id)); break;
+      case 'save-product': saveProduct(id); break;
+      case 'delete-product': deleteProduct(id); break;
+      case 'save-new-part': addNewPart(el.getAttribute('data-parent')); break;
+      case 'close-modal': closeModal(); break;
+      case 'open-material':
+        ui.drawerMat = id;
+        renderDrawer();
+        break;
+      case 'close-drawer':
+        ui.drawerMat = null;
+        renderDrawer();
+        break;
+      case 'gen-schemes': generateSchemes(); break;
+      case 'print-report': printReport(); break;
+      case 'export-report': exportReport(); break;
+      case 'export-csv': exportCSV(); break;
+      case 'export-json': exportJSON(); break;
+      case 'import-json': {
+        const input = document.getElementById('file-import');
+        if (input) input.click();
+        break;
+      }
+      case 'reset-demo':
+        if (!window.confirm('恢复示例数据会覆盖当前所有改动，确定？')) return;
+        S.reset();
+        state = seedState();
+        C.applyEconomics(state.materials, state.products);
+        persist();
+        ui.selectedPart = null;
+        ui.expanded = {};
+        ui.drawerMat = null;
+        ui.cat = 'all';
+        ui.family = 'all';
+        location.hash = '#/products';
+        render();
+        toast('已恢复示例数据');
+        break;
+      default:
+        break;
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    const el = e.target.closest('[data-action]');
+    if (!el) {
+      if (e.target.id === 'ws-budget') {
+        const label = document.getElementById('ws-budget-val');
+        if (label) label.textContent = e.target.value;
+      }
+      if (e.target.id === 'edit-part-material') refreshPartPreview();
+      return;
+    }
+    const action = el.getAttribute('data-action');
+    if (action === 'import-material') {
+      updateImportRow(Number(el.getAttribute('data-row')), {
+        matchedId: el.value,
+        confidence: el.value ? 'high' : 'none',
+        reason: el.value ? '手动选择' : '未匹配'
+      });
+      return;
+    }
+    if (action === 'import-confirm') {
+      updateImportRow(Number(el.getAttribute('data-row')), { confirmed: !!el.checked });
+      return;
+    }
+    if (action === 'swap-material') {
+      swapMaterial(el.getAttribute('data-component'), el.getAttribute('data-tier'), el.value);
+    } else if (action === 'ws-budget') {
+      const label = document.getElementById('ws-budget-val');
+      if (label) label.textContent = el.value;
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'bom-import') {
+      const file = e.target.files && e.target.files[0];
+      loadBOMFile(file);
+      e.target.value = '';
+    }
+  });
+
+  document.addEventListener('dragover', function (e) {
+    if (ui.route.name === 'import' && e.target.closest && e.target.closest('#import-drop')) e.preventDefault();
+  });
+
+  document.addEventListener('drop', function (e) {
+    const zone = e.target.closest && e.target.closest('#import-drop');
+    if (!zone) return;
+    e.preventDefault();
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    loadBOMFile(file);
+  });
+
+  document.addEventListener('input', function (e) {
+    const req = e.target.getAttribute && e.target.getAttribute('data-req');
+    if (req) {
+      const out = e.target.parentElement.querySelector('output');
+      if (out) out.textContent = e.target.value;
+      refreshPartPreview();
+      return;
+    }
+    if (e.target.id === 'ws-budget') {
+      const label = document.getElementById('ws-budget-val');
+      if (label) label.textContent = e.target.value;
+    }
+  });
+
+  document.addEventListener('submit', function (e) { e.preventDefault(); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      if (ui.modal) closeModal();
+      if (ui.drawerMat) { ui.drawerMat = null; renderDrawer(); }
+    }
+  });
+
+  document.getElementById('file-import').addEventListener('change', function (e) {
+    const file = e.target.files && e.target.files[0];
+    if (file) importJSON(file);
+    e.target.value = '';
+  });
+
+  /* ---------- 启动 ---------- */
+  (function init() {
+    const loaded = S.load();
+    if (Array.isArray(loaded.products) && Array.isArray(loaded.materials)) {
+      state = { products: loaded.products, materials: loaded.materials, schemeSets: loaded.schemeSets || {} };
+    } else {
+      state = seedState();
+      persist();
+    }
+    C.applyEconomics(state.materials, state.products);
+    Object.keys(state.schemeSets || {}).forEach(function (pid) {
+      const p = getProduct(pid);
+      const set = state.schemeSets[pid];
+      if (!p || !set || !Array.isArray(set.schemes)) return;
+      set.schemes.forEach(function (s) { s.cost = C.evaluateCost(p, s, state.materials); });
+    });
+    window.addEventListener('hashchange', render);
+    render();
+    if (!S.storageAvailable) {
+      toast('本地存储不可用：改动只保存在内存里，刷新会丢，记得导出 JSON。');
+    }
+    document.body.classList.add('ready');
+  })();
+})();

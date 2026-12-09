@@ -1,0 +1,590 @@
+/* 拆解台 · 视图层：所有页面返回 HTML 字符串，事件由 app.js 统一代理 */
+(function (root) {
+  'use strict';
+  const C = root.TDCore;
+  const esc = C.escHTML;
+  const FAMILIES = ['金属', '塑料', '橡胶/弹性体', '软性材料', '板材', '表面处理', '包装', '电子/磁材'];
+
+  function scoreClass(score) {
+    if (score == null) return 'na';
+    if (score >= 85) return 'good';
+    if (score >= 70) return 'ok';
+    if (score >= 55) return 'warn';
+    return 'bad';
+  }
+
+  function getProduct(state, id) {
+    for (let i = 0; i < state.products.length; i += 1) if (state.products[i].id === id) return state.products[i];
+    return null;
+  }
+
+  function matMap(materials) {
+    const map = {};
+    (materials || []).forEach(function (m) { map[m.id] = m; });
+    return map;
+  }
+
+  function partCount(product) {
+    return (product.components || []).filter(function (c) { return c.kind === 'part'; }).length;
+  }
+
+  function scoreChip(score) {
+    return '<span class="score-chip ' + scoreClass(score) + '">' + (score == null ? '—' : score) + '</span>';
+  }
+
+  function indexBar(label, value) {
+    const v = Math.max(0, Math.min(100, value || 0));
+    return '<div class="index-row"><span class="index-label">' + esc(label) + '</span>' +
+      '<div class="index-bar"><span style="width:' + v + '%"></span></div>' +
+      '<b class="index-val">' + v + '</b></div>';
+  }
+
+  function materialOptions(materials, selectedId, extra) {
+    const byFam = {};
+    (materials || []).forEach(function (m) {
+      if (!byFam[m.family]) byFam[m.family] = [];
+      byFam[m.family].push(m);
+    });
+    return Object.keys(byFam).map(function (fam) {
+      return '<optgroup label="' + esc(fam) + '">' + byFam[fam].map(function (m) {
+        const sel = m.id === selectedId ? ' selected' : '';
+        return '<option value="' + m.id + '"' + sel + '>' + esc(m.name) + '（成本' + C.COST_TIER_LABEL[m.costTier] + '）</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+  }
+
+  function materialName(state, id) {
+    for (let i = 0; i < state.materials.length; i += 1) if (state.materials[i].id === id) return state.materials[i].name;
+    return '未绑定材料';
+  }
+
+  /* ============== 产品库 ============== */
+  function productsPage(state, ui) {
+    const cats = [{ id: 'all', name: '全部' }].concat(root.TD_SEED.categories);
+    const chips = cats.map(function (c) {
+      return '<button class="chip filter ' + (ui.cat === c.id ? 'on' : '') + '" data-action="filter-cat" data-cat="' + c.id + '">' + esc(c.name) + '</button>';
+    }).join('');
+
+    const list = state.products.filter(function (p) { return ui.cat === 'all' || p.category === ui.cat; });
+    const cards = list.map(function (p) {
+      return '<a class="product-card" href="#/product/' + p.id + '">' +
+        '<div class="card-top"><span class="chip cat">' + esc(p.categoryName || p.category) + '</span><span class="chip ghost">' + esc(p.subCategory || '') + '</span></div>' +
+        '<h3>' + esc(p.name) + '</h3>' +
+        '<p class="muted clamp2">' + esc(p.positioning || '') + '</p>' +
+        '<div class="meta-row"><span>' + esc(p.market || '') + '</span><span>' + esc(p.priceBand || '') + '</span></div>' +
+        '<div class="card-foot"><span>' + partCount(p) + ' 个配件</span><span>' + (p.competitors || []).length + ' 个竞品</span><span class="arrow">→</span></div>' +
+        '</a>';
+    }).join('');
+
+    return '<div class="page-head"><div><h1>产品库</h1><p class="sub">先拆结构，再定材料，最后按档位出选配。当前覆盖：巴西市场的走步机、动感单车、铁架床。</p></div>' +
+      '<div class="actions"><button class="btn primary" data-action="new-product">+ 新增产品</button><button class="btn ghost" data-action="reset-demo">恢复示例数据</button></div></div>' +
+      '<div class="filter-bar">' + chips + '<span class="spacer"></span><span class="muted small">数据存本地浏览器；可用右上角导出备份</span></div>' +
+      (list.length ? '<div class="product-grid">' + cards + '</div>' :
+        '<div class="empty big"><p>这个品类下还没有产品。</p><button class="btn primary" data-action="new-product">+ 新增产品</button></div>');
+  }
+
+  /* ============== 产品详情 / 拆解 ============== */
+  function treeRow(state, ui, product, comp, depth) {
+    const kids = product.components.filter(function (x) { return (x.parentId || '') === comp.id; });
+    if (comp.kind === 'group') {
+      const open = ui.expanded[comp.id] !== false;
+      let html = '<div class="tree-row group' + (open ? ' open' : '') + '" style="padding-left:' + (8 + depth * 16) + 'px" data-action="toggle-node" data-id="' + comp.id + '">' +
+        '<span class="twisty">' + (open ? '▾' : '▸') + '</span>' +
+        '<span class="node-name">' + esc(comp.name) + '</span>' +
+        '<span class="chip ghost">分组 · ' + kids.length + '</span>' +
+        '</div>';
+      if (open) {
+        html += kids.map(function (k) { return treeRow(state, ui, product, k, depth + 1); }).join('');
+      }
+      return html;
+    }
+    const mat = ui.matById[comp.materialId];
+    const score = mat ? C.scoreMaterial(C.normalizeRequirement(comp.requirement, comp.role), mat.properties, null).score : null;
+    const sel = ui.selectedPart === comp.id;
+    return '<div class="tree-row part' + (sel ? ' selected' : '') + '" style="padding-left:' + (8 + depth * 16 + 18) + 'px" data-action="select-part" data-id="' + comp.id + '">' +
+      '<span class="dot"></span>' +
+      '<span class="node-name">' + esc(comp.name) + '</span>' +
+      '<span class="chip role">' + esc(comp.role) + '</span>' +
+      '<span class="mat-name' + (mat ? '' : ' empty') + '">' + (mat ? esc(mat.name) : '未绑定') + '</span>' +
+      scoreChip(score) +
+      '</div>';
+  }
+
+  function partDrawer(state, ui, product) {
+    if (!ui.selectedPart) {
+      return '<div class="empty-detail"><div class="empty-icon">◧</div><h3>选择一个配件</h3>' +
+        '<p class="muted">从左侧拆解树点选部件，查看材料匹配度、需求权重与替代材料。也可以先用「+ 顶层部件」搭一棵自己的 BOM。</p></div>';
+    }
+    const part = product.components.filter(function (c) { return c.id === ui.selectedPart; })[0];
+    if (!part) return '<div class="empty-detail"><p>部件已删除。</p></div>';
+    const mat = ui.matById[part.materialId];
+    const req = C.normalizeRequirement(part.requirement, part.role);
+    const cand = C.candidateMaterials(state.materials, part);
+    const score = mat ? C.scoreMaterial(req, mat.properties, null).score : null;
+    const desc = mat ? C.describe(req, mat, null) : null;
+    const alts = C.rankMaterials(cand, req, null).slice(0, 5);
+
+    const roleOpts = root.TD_SEED.roles.map(function (r) {
+      return '<option value="' + r + '"' + (r === part.role ? ' selected' : '') + '>' + r + '</option>';
+    }).join('');
+    const impOpts = [1, 2, 3, 4, 5].map(function (n) {
+      return '<option value="' + n + '"' + (n === part.importance ? ' selected' : '') + '>' + n + ' · ' + ['', '边缘', '次要', '一般', '重要', '核心'][n] + '</option>';
+    }).join('');
+    const sliders = C.DIMS.map(function (d) {
+      return '<div class="req-row"><label>' + d.label + '</label>' +
+        '<input type="range" min="1" max="5" step="1" data-req="' + d.key + '" value="' + req[d.key] + '">' +
+        '<output data-out="' + d.key + '">' + req[d.key] + '</output></div>';
+    }).join('');
+
+    const altBtns = alts.map(function (a) {
+      const on = mat && a.material.id === mat.id;
+      return '<button type="button" class="alt' + (on ? ' on' : '') + '" data-action="use-material" data-mat="' + a.material.id + '" title="' + esc(a.material.name) + '">' +
+        (window.TDModel ? window.TDModel.swatchSVG(a.material, 18) : '') +
+        '<span>' + esc(a.material.name) + '</span><b>' + a.score + '</b></button>';
+    }).join('');
+
+    return '<div class="panel-head"><h3>部件详情</h3><span class="chip ghost">' + esc(part.role) + '</span></div>' +
+      '<form class="form" data-form="part">' +
+      '<label class="field"><span>部件名称</span><input id="edit-part-name" type="text" value="' + esc(part.name) + '"></label>' +
+      '<div class="field-row">' +
+      '<label class="field"><span>角色</span><select id="edit-part-role">' + roleOpts + '</select></label>' +
+      '<label class="field"><span>数量</span><input id="edit-part-qty" type="number" min="1" max="999" value="' + (part.qty || 1) + '"></label>' +
+      '</div>' +
+      '<label class="field"><span>重要度</span><select id="edit-part-imp">' + impOpts + '</select></label>' +
+      '<label class="field"><span>材料</span><div class="mat-pick"><select id="edit-part-material">' + materialOptions(cand, part.materialId) + '</select><span class="mat-swatch-preview">' + (mat && window.TDModel ? window.TDModel.swatchSVG(mat, 28) : '') + '</span></div></label>' +
+      '<div id="live-score" class="live-score ' + scoreClass(score) + '"><b>' + (score == null ? '—' : score) + '</b><span>' + (desc ? esc(desc.text) : '未绑定材料，先选一个看匹配度') + '</span></div>' +
+      '<div class="field" style="margin-top:6px"><span class="lbl">需求权重（1-5，决定材料排序）</span>' + sliders + '</div>' +
+      '<div class="field" style="margin-top:6px"><span class="lbl">替代材料（按当前需求排序）</span><div class="alts">' + altBtns + '</div></div>' +
+      '<label class="field"><span>备注</span><textarea id="edit-part-note" rows="2">' + esc(part.note || '') + '</textarea></label>' +
+      '<div class="form-actions">' +
+      '<button type="button" class="btn primary" data-action="save-part" data-id="' + part.id + '">保存</button>' +
+      '<button type="button" class="btn" data-action="add-child" data-id="' + part.id + '">+ 子配件</button>' +
+      '<button type="button" class="btn danger ghost" data-action="delete-part" data-id="' + part.id + '">删除</button>' +
+      '</div></form>';
+  }
+
+  function productPage(state, ui, id) {
+    const p = getProduct(state, id);
+    if (!p) return '<div class="empty big"><p>产品不存在。</p><a class="btn primary" href="#/products">回产品库</a></div>';
+    ui.matById = matMap(state.materials);
+    const roots = p.components.filter(function (c) { return !c.parentId; });
+    const tree = roots.length ? roots.map(function (c) { return treeRow(state, ui, p, c, 0); }).join('') :
+      '<div class="empty small"><p>还没有配件，先加一个顶层部件。</p></div>';
+
+    const specs = Object.keys(p.specs || {}).map(function (k) {
+      return '<div class="spec"><span>' + esc(k) + '</span><b>' + esc(p.specs[k]) + '</b></div>';
+    }).join('');
+    const notes = (p.marketNotes || []).map(function (n) {
+      return '<li><b>' + esc(n.label) + '</b>' + esc(n.value) + '</li>';
+    }).join('');
+
+    return '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><span>' + esc(p.name) + '</span></div>' +
+      '<div class="page-head"><div><h1>' + esc(p.name) + '</h1>' +
+      '<p class="sub">' + esc(p.brand || '') + ' · ' + esc(p.market || '') + ' · ' + esc(p.priceBand || '') + ' · ' + esc(p.positioning || '') + '</p></div>' +
+      '<div class="actions">' +
+      '<a class="btn primary" href="#/workshop/' + p.id + '">选配工坊</a>' +
+      '<a class="btn" href="#/model/' + p.id + '">产品模型</a>' +
+      '<a class="btn" href="#/report/' + p.id + '">报告</a>' +
+      '<button class="btn ghost" data-action="edit-product" data-id="' + p.id + '">编辑</button>' +
+      '<button class="btn danger ghost" data-action="delete-product" data-id="' + p.id + '">删除</button>' +
+      '</div></div>' +
+      '<div class="info-grid">' +
+      '<section class="panel info"><h3>关键规格</h3><div class="specs">' + (specs || '<p class="muted">暂无规格</p>') + '</div></section>' +
+      '<section class="panel info"><h3>市场与合规备注</h3><ul class="notes">' + (notes || '<li class="muted">暂无备注</li>') + '</ul></section>' +
+      '</div>' +
+      '<div class="workspace">' +
+      '<section class="panel tree-panel"><div class="panel-head"><h3>配件拆解</h3>' +
+      '<button class="btn small" data-action="add-part" data-parent="">+ 顶层部件</button></div>' +
+      '<div class="tree">' + tree + '</div>' +
+      '<p class="tree-hint muted small">点分组展开/收起；点部件在右侧编辑。匹配分 = 需求权重 × 材料能力的加权匹配度（0-100）。</p>' +
+      '</section>' +
+      '<aside class="panel detail-panel">' + partDrawer(state, ui, p) + '</aside>' +
+      '</div>';
+  }
+
+  /* ============== 材料库 ============== */
+  function materialsPage(state, ui) {
+    const fams = ['all'].concat(FAMILIES.filter(function (f) {
+      return state.materials.some(function (m) { return m.family === f; });
+    }));
+    const chips = fams.map(function (f) {
+      const label = f === 'all' ? '全部' : f;
+      return '<button class="chip filter ' + (ui.family === f ? 'on' : '') + '" data-action="filter-family" data-family="' + esc(f) + '">' + esc(label) + '</button>';
+    }).join('');
+    const viewChips = ['table', 'gallery'].map(function (v) {
+      return '<button class="chip filter ' + ((ui.matView || 'table') === v ? 'on' : '') + '" data-action="mat-view" data-view="' + v + '">' + (v === 'table' ? '表格' : '图鉴') + '</button>';
+    }).join('');
+    const list = state.materials.filter(function (m) { return ui.family === 'all' || m.family === ui.family; });
+    const sw = function (m, s) { return window.TDModel ? window.TDModel.swatchSVG(m, s || 26) : ''; };
+    let body;
+    if ((ui.matView || 'table') === 'gallery') {
+      body = '<div class="mat-gallery">' + list.map(function (m) {
+        return '<button class="mat-card" data-action="open-material" data-id="' + m.id + '">' +
+          '<div class="mat-card-art">' + sw(m, 54) + '</div>' +
+          '<b>' + esc(m.name) + '</b><span class="muted small">' + esc(m.family) + ' · ' + esc(m.weightFeel) + '</span>' +
+          '<span class="mat-card-stats"><i class="mini" style="--v:' + m.properties.strength + '"></i>强度 ' + m.properties.strength +
+          ' · 成本 ' + m.properties.cost + '</span></button>';
+      }).join('') + '</div>';
+    } else {
+      const rows = list.map(function (m) {
+        return '<tr data-action="open-material" data-id="' + m.id + '" tabindex="0">' +
+          '<td><div class="mat-cell">' + sw(m, 28) + '<div><b>' + esc(m.name) + '</b><div class="muted small">' + esc(m.family) + '</div></div></div></td>' +
+          '<td>' + esc(C.COST_TIER_LABEL[m.costTier]) + '</td>' +
+          '<td>' + esc(m.weightFeel) + '</td>' +
+          '<td><span class="mini" style="--v:' + m.properties.strength + '"></span></td>' +
+          '<td><span class="mini" style="--v:' + m.properties.cost + '"></span></td>' +
+          '<td><span class="mini" style="--v:' + m.properties.weather + '"></span></td>' +
+          '<td><span class="mini" style="--v:' + m.properties.feel + '"></span></td>' +
+          '<td class="muted small">' + esc((m.pros || [])[0] || '') + '</td>' +
+          '</tr>';
+      }).join('');
+      body = '<section class="panel"><table class="data-table"><thead><tr><th>材料</th><th>成本档</th><th>重量感</th><th>强度</th><th>成本</th><th>耐候</th><th>质感</th><th>一句话</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></section>';
+    }
+    return '<div class="page-head"><div><h1>材料库</h1><p class="sub">' + state.materials.length + ' 种材料，8 维定性评分（1-5）。点任意一行看示例图、雷达图、优缺点与替代关系。</p></div></div>' +
+      '<div class="filter-bar">' + chips + '<span class="spacer"></span>' + viewChips + '</div>' + body;
+  }
+
+  /* ============== 选配工坊 ============== */
+  function constraintChecks(product, active) {
+    return (product.constraints || []).map(function (c) {
+      const checked = active.indexOf(c.id) >= 0 ? ' checked' : '';
+      return '<label class="check"><input type="checkbox" name="ws-constraint" value="' + c.id + '"' + checked + '><span>' + esc(c.label) + '</span>' +
+        (c.type === 'minCapability' ? '<i class="tag">硬约束</i>' : '') + '</label>';
+    }).join('');
+  }
+
+  function schemeCard(state, product, scheme, matById) {
+    const rows = scheme.entries.map(function (e) {
+      const part = product.components.filter(function (c) { return c.id === e.componentId; })[0];
+      if (!part) return '';
+      const cand = C.candidateMaterials(state.materials, part);
+      return '<tr><td>' + esc(part.name) + '</td>' +
+        '<td><select class="inline-select" data-action="swap-material" data-component="' + e.componentId + '" data-tier="' + scheme.tier + '">' + materialOptions(cand, e.materialId) + '</select></td>' +
+        '<td>' + scoreChip(e.score) + '</td></tr>';
+    }).join('');
+    const risks = (scheme.risks || []).map(function (r) { return '<li class="risk">' + esc(r.text) + '</li>'; }).join('');
+    const assumes = (scheme.assumptions || []).map(function (a) { return '<li class="assume">' + esc(a.label) + '：' + esc(a.note) + '</li>'; }).join('');
+    const warns = (scheme.notes || []).map(function (n) { return '<li class="risk">' + esc(n.text) + '</li>'; }).join('');
+    return '<article class="scheme-card tier-' + scheme.tier + '">' +
+      '<div class="scheme-head"><h3>' + esc(scheme.tierName) + '</h3><span class="chip ghost">' + esc(scheme.scenarioName) + '</span></div>' +
+      '<div class="scheme-cost">' + (scheme.cost && scheme.cost.unit
+        ? '单台成本 <b>R$ ' + scheme.cost.unit + '</b><span>毛利 ' + (scheme.cost.marginPct == null ? '—' : scheme.cost.marginPct + '%') + '</span>'
+        : '成本数据缺失') + '</div>' +
+      '<div class="indexes">' + indexBar('成本', scheme.summary.costIndex) + indexBar('重量', scheme.summary.weightIndex) +
+      indexBar('质感', scheme.summary.feelIndex) + indexBar('强度', scheme.summary.strengthIndex) + '</div>' +
+      '<table class="scheme-table"><thead><tr><th>部件</th><th>材料</th><th>分</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      (risks ? '<ul class="risk-list">' + risks + '</ul>' : '') +
+      (warns ? '<ul class="risk-list">' + warns + '</ul>' : '') +
+      (assumes ? '<details class="assume-box"><summary>设计假设（' + (scheme.assumptions || []).length + '）</summary><ul>' + assumes + '</ul></details>' : '') +
+      '</article>';
+  }
+
+  function workshopPage(state, ui, id) {
+    const p = getProduct(state, id);
+    if (!p) return '<div class="empty big"><p>产品不存在。</p><a class="btn primary" href="#/products">回产品库</a></div>';
+    const set = state.schemeSets[id];
+    const matById = matMap(state.materials);
+    const scenario = set ? set.scenario : 'home';
+    const budget = set ? set.budget : 60;
+    const active = set ? set.constraints : (p.constraints || []).filter(function (c) { return c.type === 'minCapability'; }).map(function (c) { return c.id; });
+
+    const scenarios = C.SCENARIOS.map(function (s) {
+      return '<option value="' + s.id + '"' + (s.id === scenario ? ' selected' : '') + '>' + s.name + ' — ' + s.desc + '</option>';
+    }).join('');
+
+    const result = set ? '<div class="scheme-grid">' + set.schemes.map(function (s) { return schemeCard(state, p, s, matById); }).join('') + '</div>' :
+      '<div class="empty big"><p>还没有生成方案。选好场景、预算和约束后，点「生成三档方案」。</p></div>';
+
+    return '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><a href="#/product/' + p.id + '">' + esc(p.name) + '</a><span>/</span><span>选配工坊</span></div>' +
+      '<div class="page-head"><div><h1>选配工坊 · ' + esc(p.name) + '</h1>' +
+      '<p class="sub">同一份 BOM，按档位（成本上限）与场景（权重偏移）生成入门/标准/旗舰三套材料方案；改材料会即时重算指数与风险。</p></div>' +
+      '<div class="actions"><a class="btn" href="#/product/' + p.id + '">回拆解</a><a class="btn ghost" href="#/compare/' + p.id + '">方案对比</a><a class="btn ghost" href="#/model/' + p.id + '">产品模型</a><a class="btn" href="#/report/' + p.id + '">看报告</a></div></div>' +
+      '<section class="panel controls"><div class="control-grid">' +
+      '<label class="field"><span>场景</span><select id="ws-scenario">' + scenarios + '</select></label>' +
+      '<label class="field"><span>成本预算 <b id="ws-budget-val">' + budget + '</b> / 100</span><input id="ws-budget" type="range" min="0" max="100" step="5" value="' + budget + '"></label>' +
+      '<div class="field"><span>约束条件</span><div class="checks">' + constraintChecks(p, active) + '</div></div>' +
+      '</div><div class="controls-foot"><span class="muted small">成本预算越低，非关键件越容易被换成低档材料；硬约束会在生成后校验并报风险。</span>' +
+      '<button class="btn primary" data-action="gen-schemes" data-id="' + p.id + '">生成三档方案</button></div></section>' +
+      result;
+  }
+
+  /* ============== 报告 ============== */
+  function reportPage(state, ui, id) {
+    const p = getProduct(state, id);
+    if (!p) return '<div class="empty big"><p>产品不存在。</p><a class="btn primary" href="#/products">回产品库</a></div>';
+    const set = state.schemeSets[id];
+    if (!set) {
+      return '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><a href="#/product/' + p.id + '">' + esc(p.name) + '</a><span>/</span><span>报告</span></div>' +
+        '<div class="empty big"><p>还没有方案可导出。先去选配工坊生成三档方案。</p><a class="btn primary" href="#/workshop/' + p.id + '">去生成方案</a></div>';
+    }
+    return '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><a href="#/product/' + p.id + '">' + esc(p.name) + '</a><span>/</span><span>报告</span></div>' +
+      '<div class="page-head"><div><h1>拆解报告 · ' + esc(p.name) + '</h1>' +
+      '<p class="sub">预览与导出共用同一份 HTML；打印时只输出报告本身。导出 HTML 后可直接发给客户或存档。</p></div>' +
+      '<div class="actions">' +
+      '<button class="btn primary" data-action="print-report" data-id="' + p.id + '">打印 / PDF</button>' +
+      '<button class="btn" data-action="export-report" data-id="' + p.id + '">导出 HTML</button>' +
+      '<button class="btn" data-action="export-csv" data-id="' + p.id + '">导出 CSV</button>' +
+      '<a class="btn ghost" href="#/compare/' + p.id + '">方案对比</a>' +
+      '<a class="btn ghost" href="#/model/' + p.id + '">产品模型</a>' +
+      '<a class="btn ghost" href="#/workshop/' + p.id + '">调整方案</a>' +
+      '</div></div>' +
+      '<div class="report-wrap"><iframe id="report-frame" class="report-frame" title="报告预览"></iframe></div>';
+  }
+
+  /* ============== 材料抽屉 ============== */
+  function radarSvg(mat) {
+    const cx = 120;
+    const cy = 116;
+    const R = 74;
+    const ringPolys = [0.25, 0.5, 0.75, 1].map(function (f) {
+      return '<polygon points="' + C.DIMS.map(function (d, i) {
+        const a = (-90 + i * 45) * Math.PI / 180;
+        return (cx + Math.cos(a) * R * f).toFixed(1) + ',' + (cy + Math.sin(a) * R * f).toFixed(1);
+      }).join(' ') + '" fill="none" stroke="#e5e7eb" stroke-width="1"/>';
+    }).join('');
+    const axes = C.DIMS.map(function (d, i) {
+      const a = (-90 + i * 45) * Math.PI / 180;
+      return '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * R).toFixed(1) + '" y2="' + (cy + Math.sin(a) * R).toFixed(1) + '" stroke="#e5e7eb"/>';
+    }).join('');
+    const pts = C.DIMS.map(function (d, i) {
+      const a = (-90 + i * 45) * Math.PI / 180;
+      const r = (mat.properties[d.key] / 5) * R;
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r };
+    });
+    const poly = '<polygon points="' + pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ') + '" fill="rgba(255,107,53,.18)" stroke="#ff6b35" stroke-width="2"/>';
+    const dots = pts.map(function (p) { return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="#ff6b35"/>'; }).join('');
+    const labels = C.DIMS.map(function (d, i) {
+      const a = (-90 + i * 45) * Math.PI / 180;
+      const lx = cx + Math.cos(a) * (R + 16);
+      const ly = cy + Math.sin(a) * (R + 16);
+      return '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle" dominant-baseline="middle" font-size="9.5" fill="#6b7280">' + esc(d.label) + '</text>';
+    }).join('');
+    return '<svg class="radar" viewBox="0 0 240 232" role="img" aria-label="材料八维雷达图">' + ringPolys + axes + poly + dots + labels + '</svg>';
+  }
+
+  function materialDrawer(state, m) {
+    if (!m) return '';
+    const bars = C.DIMS.map(function (d) {
+      return '<div class="bar-row"><span>' + d.label + '</span><div class="bar"><i style="width:' + (m.properties[d.key] / 5 * 100) + '%"></i></div><b>' + m.properties[d.key] + '</b></div>';
+    }).join('');
+    const subs = (m.subs || []).map(function (id) {
+      return '<button class="chip link" data-action="open-material" data-id="' + id + '">' + esc(materialName(state, id)) + '</button>';
+    }).join('');
+    return '<div class="drawer-head"><div class="drawer-title"><span class="mat-swatch-big">' + (window.TDModel ? window.TDModel.swatchSVG(m, 44) : '') + '</span>' +
+      '<div><span class="chip cat">' + esc(m.family) + '</span><h2>' + esc(m.name) + '</h2></div></div>' +
+      '<button class="icon-btn" data-action="close-drawer" aria-label="关闭">✕</button></div>' +
+      '<div class="drawer-body"><div class="radar-wrap">' + radarSvg(m) + '</div>' +
+      '<div class="meta-chips"><span class="chip ghost">成本档：' + C.COST_TIER_LABEL[m.costTier] + '</span><span class="chip ghost">重量感：' + esc(m.weightFeel) + '</span></div>' +
+      '<div class="bars">' + bars + '</div>' +
+      '<div class="two-col"><div><h4>优点</h4><ul>' + (m.pros || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div>' +
+      '<div><h4>风险</h4><ul>' + (m.cons || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div></div>' +
+      '<h4>工艺</h4><p class="muted small">' + (m.processes || []).map(esc).join('、') + '</p>' +
+      '<h4>典型用途</h4><p class="muted small">' + (m.uses || []).map(esc).join('、') + '</p>' +
+      '<h4>替代材料</h4><div class="chips">' + (subs || '<span class="muted small">—</span>') + '</div>' +
+      '<h4>合规提示</h4><p class="muted small">' + esc(m.compliance || '—') + '</p>' +
+      '</div>';
+  }
+
+  /* ============== 弹窗 ============== */
+  function productModal(state, product) {
+    const cats = root.TD_SEED.categories;
+    const catOpts = cats.map(function (c) {
+      return '<option value="' + c.id + '"' + (product && product.category === c.id ? ' selected' : '') + '>' + c.name + '</option>';
+    }).join('');
+    const v = product || {};
+    return '<div class="modal-head"><h2>' + (product ? '编辑产品' : '新增产品') + '</h2><button class="icon-btn" data-action="close-modal">✕</button></div>' +
+      '<form class="form" data-form="product">' +
+      '<label class="field"><span>产品名称</span><input id="m-name" required value="' + esc(v.name || '') + '" placeholder="例如：折叠走步机 WP-300"></label>' +
+      '<div class="field-row"><label class="field"><span>品牌</span><input id="m-brand" value="' + esc(v.brand || '') + '"></label>' +
+      '<label class="field"><span>品类</span><select id="m-category">' + catOpts + '</select></label></div>' +
+      '<div class="field-row"><label class="field"><span>子品类</span><input id="m-sub" value="' + esc(v.subCategory || '') + '" placeholder="走步机 / 动感单车 / 铁架床"></label>' +
+      '<label class="field"><span>价格带</span><input id="m-price" value="' + esc(v.priceBand || '') + '" placeholder="R$ xxx – xxx"></label></div>' +
+      '<label class="field"><span>一句话定位</span><input id="m-position" value="' + esc(v.positioning || '') + '"></label>' +
+      '<label class="field"><span>目标用户</span><input id="m-target" value="' + esc(v.targetUser || '') + '"></label>' +
+      '<label class="field"><span>竞品（逗号分隔）</span><input id="m-competitors" value="' + esc((v.competitors || []).join('，')) + '"></label>' +
+      '<div class="form-actions"><button type="button" class="btn primary" data-action="save-product" data-id="' + esc(v.id || '') + '">保存</button>' +
+      '<button type="button" class="btn" data-action="close-modal">取消</button></div></form>';
+  }
+
+  function partModal(state, parent) {
+    const roleOpts = root.TD_SEED.roles.map(function (r) {
+      return '<option value="' + r + '">' + r + '</option>';
+    }).join('');
+    return '<div class="modal-head"><h2>新增子配件</h2><button class="icon-btn" data-action="close-modal">✕</button></div>' +
+      '<form class="form" data-form="part-new">' +
+      '<p class="muted small">加到：' + esc(parent ? parent.name : '顶层') + '</p>' +
+      '<label class="field"><span>名称</span><input id="np-name" required placeholder="例如：防滑脚垫"></label>' +
+      '<div class="field-row"><label class="field"><span>角色</span><select id="np-role">' + roleOpts + '</select></label>' +
+      '<label class="field"><span>数量</span><input id="np-qty" type="number" min="1" value="1"></label></div>' +
+      '<label class="field"><span>重要度</span><select id="np-imp">' +
+      '<option value="1">1 · 边缘</option><option value="2">2 · 次要</option><option value="3" selected>3 · 一般</option><option value="4">4 · 重要</option><option value="5">5 · 核心</option></select></label>' +
+      '<label class="field"><span>初始材料（可稍后改）</span><select id="np-material"><option value="">暂不绑定</option>' + materialOptions(state.materials, '') + '</select></label>' +
+      '<div class="form-actions"><button type="button" class="btn primary" data-action="save-new-part" data-parent="' + esc(parent ? parent.id : '') + '">添加</button>' +
+      '<button type="button" class="btn" data-action="close-modal">取消</button></div></form>';
+  }
+
+  /* ============== 方案对比 ============== */
+  function comparePage(state, ui, id) {
+    const p = getProduct(state, id);
+    if (!p) return '<div class="empty big"><p>产品不存在。</p><a class="btn primary" href="#/products">回产品库</a></div>';
+    const crumbs = '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><a href="#/product/' + p.id + '">' + esc(p.name) + '</a><span>/</span><span>方案对比</span></div>';
+    const set = state.schemeSets[id];
+    if (!set) {
+      return crumbs + '<div class="empty big"><p>还没有方案可对比。先去选配工坊生成三档方案。</p><a class="btn primary" href="#/workshop/' + p.id + '">去生成方案</a></div>';
+    }
+    const matById = matMap(state.materials);
+    const schemes = set.schemes || [];
+    const base = schemes[0];
+    const parts = p.components.filter(function (c) { return c.kind === 'part'; });
+    const baseMat = function (componentId) {
+      const e = (base.entries || []).filter(function (x) { return x.componentId === componentId; })[0];
+      return e ? e.materialId : '';
+    };
+    const head = '<tr><th>部件</th>' + schemes.map(function (s) { return '<th>' + esc(s.tierName) + '</th>'; }).join('') + '</tr>';
+    const rows = parts.map(function (part) {
+      const bm = baseMat(part.id);
+      const cells = schemes.map(function (s) {
+        const e = (s.entries || []).filter(function (x) { return x.componentId === part.id; })[0];
+        if (!e) return '<td class="cmp-empty">—</td>';
+        const m = matById[e.materialId];
+        const diff = s !== base && e.materialId !== bm;
+        return '<td class="cmp-cell' + (diff ? ' diff' : '') + '"><span class="cmp-inner"><span class="cmp-mat">' + esc(m ? m.name : e.materialId) + '</span>' + scoreChip(e.score) + '</span></td>';
+      }).join('');
+      return '<tr><td class="cmp-part">' + esc(part.name) + '</td>' + cells + '</tr>';
+    }).join('');
+    const row = function (label, fn) {
+      return '<tr class="totals-row"><td>' + label + '</td>' + schemes.map(fn).join('') + '</tr>';
+    };
+    const totals = row('单台成本', function (s) { return '<td>' + (s.cost && s.cost.unit ? 'R$ ' + s.cost.unit : '—') + '</td>'; }) +
+      row('毛利率', function (s) { return '<td>' + (s.cost && s.cost.marginPct != null ? s.cost.marginPct + '%' : '—') + '</td>'; }) +
+      row('净重', function (s) { return '<td>' + (s.cost ? s.cost.weightKg + ' kg' : '—') + '</td>'; }) +
+      row('风险项', function (s) { return '<td>' + (s.risks || []).length + '</td>'; });
+    return crumbs +
+      '<div class="page-head"><div><h1>方案对比 · ' + esc(p.name) + '</h1>' +
+      '<p class="sub">逐件看三档方案的选材与匹配分差异；橙色 = 与「' + esc(base.tierName) + '」不同。成本 = 材料单价 × 件重 × 数量，含 1.4 制造系数。</p></div>' +
+      '<div class="actions"><a class="btn" href="#/workshop/' + p.id + '">回工坊</a><a class="btn ghost" href="#/model/' + p.id + '">产品模型</a><a class="btn" href="#/report/' + p.id + '">看报告</a></div></div>' +
+      '<div class="panel compare-wrap"><table class="compare-table"><thead>' + head + '</thead><tbody>' + rows + totals + '</tbody></table></div>';
+  }
+
+  /* ============== BOM 导入 ============== */
+  const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信', none: '未匹配' };
+  const CONF_CLASS = { high: 'ok', medium: 'warn', low: 'warn', none: 'bad' };
+
+  function importMaterialOptions(materials, selectedId) {
+    const fams = {};
+    (materials || []).forEach(function (m) { (fams[m.family] = fams[m.family] || []).push(m); });
+    let out = '<option value="">未匹配 / 暂不绑定</option>';
+    Object.keys(fams).forEach(function (f) {
+      out += '<optgroup label="' + esc(f) + '">' + fams[f].map(function (m) {
+        return '<option value="' + m.id + '"' + (m.id === selectedId ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+      }).join('') + '</optgroup>';
+    });
+    return out;
+  }
+
+  function importPage(state, ui, plan) {
+    const crumbs = '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><span>导入 BOM</span></div>';
+    if (!plan) {
+      return crumbs +
+        '<div class="page-head"><div><h1>导入 BOM</h1>' +
+        '<p class="sub">支持 Excel（.xlsx）与 CSV。先预览校验、逐件确认材料匹配，再写入产品库；导入后会按「件重（kg）」自动估算单台成本。</p></div>' +
+        '<div class="actions"><button class="btn ghost" data-action="download-template">下载 CSV 模板</button><a class="btn" href="#/products">回产品库</a></div></div>' +
+        '<section class="panel import-drop" id="import-drop">' +
+        '<div class="drop-icon">⇪</div><h3>把 BOM 文件拖进来，或选择文件</h3>' +
+        '<p class="muted small">推荐列：分组、部件名称、角色、数量、重要度、材料、件重(kg)、备注。材料可写「Q235 冷轧钢管」「冷轧钢」等名称或别名，系统自动匹配。</p>' +
+        '<div class="actions"><button class="btn primary" data-action="import-bom">选择文件</button></div>' +
+        '<input id="bom-import" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>' +
+        '</section>';
+    }
+
+    const matById = matMap(state.materials);
+    const confirmed = plan.rows.filter(function (r) { return r.confirmed; }).length;
+    const rows = plan.rows.map(function (r, i) {
+      const m = matById[r.matchedId];
+      let score = '—';
+      if (m) score = C.scoreMaterial(C.normalizeRequirement(null, r.role), m.properties, null).score;
+      let cost = '—';
+      if (m && r.weightKg != null && m.pricePerKg) cost = 'R$ ' + Math.round(m.pricePerKg * r.weightKg * 1.4 * r.qty);
+      const errClass = r.errors.length ? ' has-error' : '';
+      return '<tr class="' + errClass.trim() + '">' +
+        '<td class="muted small">' + r.line + '</td>' +
+        '<td>' + esc(r.group) + '</td>' +
+        '<td><b>' + esc(r.name || '（空）') + '</b>' + (r.note ? '<div class="muted small">' + esc(r.note) + '</div>' : '') + (r.errors.length ? '<div class="row-error">' + esc(r.errors.join('；')) + '</div>' : '') + '</td>' +
+        '<td>' + esc(r.role) + (r.roleInferred ? ' <i class="tag">推断</i>' : '') + '</td>' +
+        '<td>' + r.qty + '</td>' +
+        '<td><select class="inline-select import-select" data-action="import-material" data-row="' + i + '">' + importMaterialOptions(state.materials, r.matchedId) + '</select>' +
+        (r.reason ? '<div class="muted small" title="' + esc(r.reason) + '">' + esc(r.reason) + '</div>' : '') + '</td>' +
+        '<td>' + score + '</td>' +
+        '<td>' + (r.weightKg != null ? r.weightKg : '—') + '</td>' +
+        '<td>' + cost + '</td>' +
+        '<td><span class="score-chip ' + (CONF_CLASS[r.confidence] || '') + '">' + (CONF_LABEL[r.confidence] || '') + '</span></td>' +
+        '<td><input type="checkbox" class="import-check" data-action="import-confirm" data-row="' + i + '"' + (r.confirmed ? ' checked' : '') + '></td>' +
+        '</tr>';
+    }).join('');
+
+    const errorList = plan.errors.length ? '<ul class="risk-list">' + plan.errors.map(function (e) { return '<li class="risk">' + esc(e) + '</li>'; }).join('') + '</ul>' : '';
+    const canCommit = plan.rows.length > 0 && plan.rows.every(function (r) { return r.confirmed && !r.errors.length && r.matchedId; });
+
+    return crumbs +
+      '<div class="page-head"><div><h1>导入预览</h1>' +
+      '<p class="sub">共 ' + plan.stats.total + ' 行 · 已匹配 ' + plan.stats.matched + ' 行 · 已确认 ' + confirmed + ' 行。逐行核对材料匹配，勾选「确认」后再导入；未匹配行请手动选择材料。</p></div>' +
+      '<div class="actions"><button class="btn ghost" data-action="import-reset">重新选择文件</button></div></div>' +
+      '<section class="panel import-meta"><div class="control-grid">' +
+      '<label class="field"><span>新产品名称</span><input id="imp-name" value="' + esc(plan.fileName || '导入的产品') + '"></label>' +
+      '<label class="field"><span>品类</span><select id="imp-category">' + root.TD_SEED.categories.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field"><span>价格带（用于毛利率）</span><input id="imp-price" placeholder="例如 R$ 899 – 1,299"></label>' +
+      '</div></section>' +
+      errorList +
+      '<section class="panel import-table-wrap"><table class="data-table import-table"><thead><tr>' +
+      '<th>行</th><th>分组</th><th>部件</th><th>角色</th><th>数量</th><th>材料匹配</th><th>分</th><th>件重 kg</th><th>成本</th><th>置信</th><th>确认</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></section>' +
+      '<div class="import-foot"><span class="muted small">已确认 ' + confirmed + ' / ' + plan.stats.total + '；勾选即视为「材料匹配正确、可落库」。</span>' +
+      '<div class="actions"><button class="btn ghost" data-action="import-confirm-all">全部确认（有匹配的行）</button>' +
+      '<button class="btn primary" data-action="import-commit"' + (canCommit ? '' : ' disabled') + '>确认导入</button></div></div>';
+  }
+
+  /* ============== 产品模型 ============== */
+  function modelPage(state, ui, id) {
+    const p = getProduct(state, id);
+    const crumb = '<div class="crumbs"><a href="#/products">产品库</a><span>/</span><a href="#/product/' + (p ? p.id : '') + '">' + esc(p ? p.name : '') + '</a><span>/</span><span>产品模型</span></div>';
+    if (!p) return '<div class="empty big"><p>产品不存在。</p><a class="btn primary" href="#/products">回产品库</a></div>';
+    const set = state.schemeSets[id];
+    if (!set || !set.schemes || !set.schemes.length) {
+      return crumb + '<div class="empty big"><p>还没有方案可生成模型。先去选配工坊生成三档方案。</p><a class="btn primary" href="#/workshop/' + p.id + '">去生成方案</a></div>';
+    }
+    const tiers = set.schemes.map(function (s) { return s.tier; });
+    const tier = tiers.indexOf(ui.modelTier) >= 0 ? ui.modelTier : (tiers.indexOf('standard') >= 0 ? 'standard' : tiers[0]);
+    const scheme = set.schemes.filter(function (s) { return s.tier === tier; })[0];
+    const base = set.schemes[0];
+    const svg = window.TDModel.productModelSVG(p, scheme, state.materials, {
+      baseScheme: tier === 'entry' ? null : base,
+      showDiff: tier !== 'entry'
+    });
+    const tabs = set.schemes.map(function (s) {
+      return '<button class="chip filter ' + (s.tier === tier ? 'on' : '') + '" data-action="model-tier" data-tier="' + s.tier + '">' + esc(s.tierName) + '</button>';
+    }).join('');
+    return crumb +
+      '<div class="page-head"><div><h1>产品模型 · ' + esc(p.name) + '</h1>' +
+      '<p class="sub">按分组还原整机：每个方块是一个部件，颜色取自材料示例图；橙框 = 与入门档选材不同。切换档位看整机材料配置的变化。</p></div>' +
+      '<div class="actions"><a class="btn" href="#/compare/' + p.id + '">逐件对比</a><a class="btn ghost" href="#/workshop/' + p.id + '">调整方案</a><a class="btn" href="#/report/' + p.id + '">看报告</a></div></div>' +
+      '<div class="model-toolbar">' + tabs + '</div>' +
+      '<section class="panel model-panel"><div class="model-canvas">' + svg + '</div><aside class="model-legend">' + window.TDModel.familyLegend() + '</aside></section>';
+  }
+
+  root.TDViews = {
+    productsPage: productsPage,
+    productPage: productPage,
+    materialsPage: materialsPage,
+    workshopPage: workshopPage,
+    reportPage: reportPage,
+    comparePage: comparePage,
+    importPage: importPage,
+    modelPage: modelPage,
+    materialDrawer: materialDrawer,
+    productModal: productModal,
+    partModal: partModal,
+    materialOptions: materialOptions,
+    scoreClass: scoreClass
+  };
+})(window);
