@@ -62,7 +62,7 @@
   function sidebar(state, ui, route) {
     const activeCat = route.name === 'category' ? route.id : '';
     const activeProduct = route.name === 'product' ? route.id : '';
-    const activeTool = route.name === 'materials' ? 'materials' : route.name === 'channels' ? 'channels' : route.name === 'import' ? 'import' : '';
+    const activeTool = route.name === 'materials' ? 'materials' : route.name === 'channels' ? 'channels' : route.name === 'import' ? 'import' : route.name === 'autofill' ? 'autofill' : '';
     const cats = (root.TD_SEED && root.TD_SEED.categories) || [];
     const groups = cats.map(function (c) {
       const ps = state.products.filter(function (p) { return p.category === c.id; });
@@ -83,6 +83,7 @@
       '<a class="side-link' + (activeTool === 'materials' ? ' on' : '') + '" href="#/materials">材料库</a>' +
       '<a class="side-link' + (activeTool === 'channels' ? ' on' : '') + '" href="#/channels">渠道毛利</a>' +
       '<a class="side-link' + (activeTool === 'import' ? ' on' : '') + '" href="#/import">导入 BOM</a>' +
+      '<a class="side-link' + (activeTool === 'autofill' ? ' on' : '') + '" href="#/autofill">自动补全</a>' +
       '</aside>';
   }
 
@@ -813,10 +814,79 @@
       '<section class="panel"><h3>逐产品明细</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>产品</th><th>渠道</th><th>当地售价</th><th>售价 BRL</th><th>佣金+服务费</th><th>广告售后</th><th>物流成本</th><th>成本</th><th>毛利率</th></tr></thead><tbody>' + detailRows + '</tbody></table></div></section>';
   }
 
+  function confChip(conf) {
+    const map = { high: ['高置信', 'good'], medium: ['中置信', 'ok'], low: ['低置信', 'warn'] };
+    const x = map[conf] || map.low;
+    return '<span class="score-chip ' + x[1] + '">' + x[0] + '</span>';
+  }
+
+  function autofillPage(state, ui) {
+    const a = ui.auto || {};
+    const draft = a.draft || null;
+    const subOpts = Object.keys(window.TD_AUTOFILL ? window.TD_AUTOFILL.TEMPLATE_MAP : {}).map(function (k) {
+      return '<option value="' + esc(k) + '"' + (a.sub === k ? ' selected' : '') + '>' + esc(k) + '</option>';
+    }).join('');
+    const head = '<div class="crumbs"><a href="#/products">总览</a><span>/</span><span>自动补全</span></div>' +
+      '<div class="page-head"><div><h1>自动补全</h1>' +
+      '<p class="sub">图片 + 名称 → 模板 BOM + 来源与置信度；低置信字段必须逐项确认后才落库。后端未部署时可用「粘贴 1688 页面」离线解析。</p></div>' +
+      '<div class="actions">' + (draft ? '<button class="btn ghost" data-action="af-reset">重新开始</button>' : '') + '</div></div>';
+
+    const inputPanel = '<section class="panel af-panel">' +
+      '<h3>1 · 输入</h3>' +
+      '<div class="af-grid">' +
+      '<div class="af-media">' + (a.image ? '<img src="' + esc(a.image) + '" alt="产品图">' : '<div class="ph">产品图片</div>') +
+      '<label class="file-btn"><input type="file" accept="image/*" data-upload="autofill" hidden>上传图片</label></div>' +
+      '<div class="af-fields">' +
+      '<label class="field"><span>产品名称</span><input id="af-name" placeholder="例如：家用折叠走步机" value="' + esc(a.name || '') + '"></label>' +
+      '<div class="field-row"><label class="field"><span>品类</span><select id="af-sub"><option value="">自动识别</option>' + subOpts + '</select></label>' +
+      '<label class="field"><span>后端地址（P1，可留空）</span><input id="af-api" placeholder="https://你的后端.vercel.app" value="' + esc(a.apiBase || '') + '"></label></div>' +
+      '<label class="field"><span>粘贴 1688 / 电商页面文本（可选）</span><textarea id="af-paste" rows="4" placeholder="把 1688 商品页的标题、价格、供应商、属性表复制到这里">' + esc(a.pasted || '') + '</textarea></label>' +
+      '<div class="form-actions"><button class="btn primary" data-action="af-parse">解析粘贴内容</button>' +
+      '<button class="btn ghost" data-action="af-fetch">从后端检索（P1）</button></div>' +
+      '</div></div></section>';
+
+    let draftPanel = '';
+    if (draft) {
+      const allFields = (draft.fields || []).every(function (f) { return f.confirmed; });
+      const allParts = (draft.components || []).filter(function (c) { return c.kind === 'part'; }).every(function (c) { return c.confirmed; });
+      const allOk = allFields && allParts;
+      const fieldRows = (draft.fields || []).map(function (f) {
+        return '<tr><td>' + esc(f.label) + '</td>' +
+          '<td><input class="mini-input" data-field="' + esc(f.key) + '" value="' + esc(f.value) + '"></td>' +
+          '<td>' + confChip(f.confidence) + '<span class="muted small"> ' + esc(f.source) + '</span></td>' +
+          '<td><input type="checkbox" data-action="af-field" data-key="' + esc(f.key) + '"' + (f.confirmed ? ' checked' : '') + '></td></tr>';
+      }).join('');
+      const partRows = (draft.components || []).filter(function (c) { return c.kind === 'part'; }).map(function (c) {
+        return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.role) + '</td><td>' + (c.qty || 1) + '</td>' +
+          '<td><select class="mini-input" data-action="af-part-material" data-id="' + c.id + '">' + materialOptions(state.materials, c.materialId) + '</select></td>' +
+          '<td>' + confChip(c.confidence) + '</td>' +
+          '<td><input type="checkbox" data-action="af-part-confirm" data-id="' + c.id + '"' + (c.confirmed ? ' checked' : '') + '></td></tr>';
+      }).join('');
+      const warn = (draft.warnings || []).length ? '<ul class="risk-list">' + draft.warnings.map(function (w) { return '<li class="risk">' + esc(w) + '</li>'; }).join('') + '</ul>' : '';
+      const m = draft.market || {};
+      const src = '<p class="muted small">模板：' + esc(draft.templateName) + ' · 来源：' + esc(m.provider || 'manual') +
+        (m.price != null ? ' · 报价：' + esc(m.currency) + ' ' + esc(String(m.price)) : '') +
+        (m.supplier ? ' · 供应商：' + esc(m.supplier) : '') + '</p>';
+
+      draftPanel = '<section class="panel af-panel">' +
+        '<h3>2 · 校对与确认</h3>' + src + warn +
+        '<div class="af-grid-2">' +
+        '<div><h4>字段</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>字段</th><th>值</th><th>置信度</th><th>确认</th></tr></thead><tbody>' + fieldRows + '</tbody></table></div></div>' +
+        '<div><h4>BOM（模板）</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>部件</th><th>角色</th><th>数量</th><th>材料</th><th>置信度</th><th>确认</th></tr></thead><tbody>' + partRows + '</tbody></table></div></div>' +
+        '</div>' +
+        '<div class="form-actions"><button class="btn" data-action="af-confirm-all">全部确认</button>' +
+        '<button class="btn primary" data-action="af-save"' + (allOk ? '' : ' disabled') + '>生成产品</button>' +
+        '<span class="muted small">未全部确认前不能生成</span></div></section>';
+    }
+
+    return head + inputPanel + draftPanel;
+  }
+
   root.TDViews = {
     sidebar: sidebar,
     productsPage: productsPage,
     categoryPage: categoryPage,
+    autofillPage: autofillPage,
     productPage: productPage,
     materialsPage: materialsPage,
     workshopPage: workshopPage,

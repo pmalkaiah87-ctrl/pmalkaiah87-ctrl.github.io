@@ -25,6 +25,7 @@
     modal: null,
     importPlan: null,
     importFileName: '',
+    auto: { name: '', sub: '', image: '', pasted: '', apiBase: '', market: null, draft: null },
     route: { name: 'products' },
     lastRouteKey: ''
   };
@@ -78,6 +79,7 @@
     if (seg[0] === 'category' && seg[1]) return { name: 'category', id: seg[1] };
     if (seg[0] === 'model' && seg[1]) return { name: 'model', id: seg[1] };
     if (seg[0] === 'import') return { name: 'import' };
+    if (seg[0] === 'autofill') return { name: 'autofill' };
     if (seg[0] === 'channels') return { name: 'channels' };
     return { name: 'products' };
   }
@@ -100,6 +102,7 @@
     else if (route.name === 'category') html = V.categoryPage(state, ui, route.id);
     else if (route.name === 'channels') html = V.channelsPage(state, ui);
     else if (route.name === 'import') html = V.importPage(state, ui, ui.importPlan);
+    else if (route.name === 'autofill') html = V.autofillPage(state, ui);
     else html = V.productsPage(state, ui);
 
     const y = window.scrollY;
@@ -541,7 +544,14 @@
     const file = input.files && input.files[0];
     if (!file) return;
     const kind = input.getAttribute('data-upload') || '';
-    compressImage(file, kind === 'product' ? 900 : 420, 0.78, function (dataUrl) {
+    compressImage(file, kind === 'autofill' ? 900 : kind === 'product' ? 900 : 420, 0.78, function (dataUrl) {
+      if (kind === 'autofill') {
+        afReadInputs();
+        ui.auto.image = dataUrl;
+        render();
+        toast('产品图已上传，可用于检索/生成');
+        return;
+      }
       if (kind === 'product') {
         const p = getProduct(input.getAttribute('data-id'));
         if (p) {
@@ -562,6 +572,110 @@
       }
     });
     input.value = '';
+  }
+
+  /* ---------- 识图补全 ---------- */
+  function afEnsure() {
+    if (!ui.auto) ui.auto = { name: '', sub: '', image: '', pasted: '', apiBase: '', market: null, draft: null };
+    return ui.auto;
+  }
+
+  function afReadInputs() {
+    const a = afEnsure();
+    const n = document.getElementById('af-name');
+    if (n) a.name = n.value.trim();
+    const s = document.getElementById('af-sub');
+    if (s) a.sub = s.value;
+    const api = document.getElementById('af-api');
+    if (api) { a.apiBase = api.value.trim(); S.setPref('apiBase', a.apiBase); }
+    const p = document.getElementById('af-paste');
+    if (p) a.pasted = p.value;
+    return a;
+  }
+
+  function afBuildFromMarket(market) {
+    const a = afEnsure();
+    const draft = window.TD_AUTOFILL.buildDraft(state, {
+      name: a.name,
+      subCategory: a.sub,
+      image: a.image,
+      market: market || {}
+    });
+    draft.fields = window.TD_AUTOFILL.makeFields(draft);
+    a.market = market || null;
+    a.draft = draft;
+    render();
+  }
+
+  function afParse() {
+    const a = afReadInputs();
+    if (!a.pasted) { toast('先把 1688 页面文本粘贴进来'); return; }
+    try {
+      const parsed = window.TD_AUTOFILL.parsePastedText(a.pasted);
+      parsed.provider = 'paste';
+      afBuildFromMarket(parsed);
+      toast('已解析并生成草稿，请逐项确认');
+    } catch (e) { toast('解析失败：' + e.message); }
+  }
+
+  async function afFetch() {
+    const a = afReadInputs();
+    const base = String(a.apiBase || S.getPref('apiBase', '')).replace(/\/+$/, '');
+    if (!base) { toast('先填后端地址（P1），或用粘贴解析'); return; }
+    try {
+      const resp = await fetch(base + '/api/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ q: a.name, image: a.image || '' })
+      });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const first = (data.candidates || [])[0];
+      if (!first) { toast('后端没有返回候选商品'); return; }
+      first.provider = data.provider || '1688';
+      afBuildFromMarket(first);
+      toast('已取回候选并生成草稿');
+    } catch (e) {
+      toast('后端请求失败：' + e.message);
+    }
+  }
+
+  function afPart(id) {
+    const d = afEnsure().draft;
+    if (!d) return null;
+    return (d.components || []).filter(function (c) { return c.id === id && c.kind === 'part'; })[0] || null;
+  }
+
+  function afConfirmAll() {
+    const d = afEnsure().draft;
+    if (!d) return;
+    (d.fields || []).forEach(function (f) { f.confirmed = true; });
+    (d.components || []).forEach(function (c) { if (c.kind === 'part') c.confirmed = true; });
+    render();
+  }
+
+  function afSave() {
+    const a = afEnsure();
+    const d = a.draft;
+    if (!d) return;
+    const badF = (d.fields || []).filter(function (f) { return !f.confirmed; });
+    const badP = (d.components || []).filter(function (c) { return c.kind === 'part' && !c.confirmed; });
+    if (badF.length || badP.length) { toast('还有 ' + (badF.length + badP.length) + ' 项未确认'); return; }
+    window.TD_AUTOFILL.applyFields(d, d.fields);
+    const product = window.TD_AUTOFILL.toProduct(d);
+    state.products.push(product);
+    persist();
+    a.draft = null;
+    a.market = null;
+    a.pasted = '';
+    location.hash = '#/product/' + product.id;
+    toast('已生成产品：' + product.name);
+  }
+
+  function afReset() {
+    const base = afEnsure().apiBase;
+    ui.auto = { name: '', sub: '', image: '', pasted: '', apiBase: base, market: null, draft: null };
+    render();
   }
 
   /* ---------- 事件 ---------- */
@@ -602,6 +716,11 @@
         render();
         break;
       case 'import-commit': commitImport(); break;
+      case 'af-parse': afParse(); break;
+      case 'af-fetch': afFetch(); break;
+      case 'af-confirm-all': afConfirmAll(); break;
+      case 'af-save': afSave(); break;
+      case 'af-reset': afReset(); break;
       case 'save-cost': {
         const product = getProduct(el.getAttribute('data-id'));
         if (!product) break;
@@ -784,6 +903,24 @@
       return;
     }
     const action = el.getAttribute('data-action');
+    if (action === 'af-field') {
+      const d = afEnsure().draft;
+      if (d) {
+        (d.fields || []).forEach(function (f) { if (f.key === el.getAttribute('data-key')) f.confirmed = !!el.checked; });
+        render();
+      }
+      return;
+    }
+    if (action === 'af-part-confirm') {
+      const c = afPart(el.getAttribute('data-id'));
+      if (c) { c.confirmed = !!el.checked; render(); }
+      return;
+    }
+    if (action === 'af-part-material') {
+      const c = afPart(el.getAttribute('data-id'));
+      if (c) { c.materialId = el.value; render(); }
+      return;
+    }
     if (action === 'import-material') {
       updateImportRow(Number(el.getAttribute('data-row')), {
         matchedId: el.value,
@@ -835,6 +972,11 @@
       const out = e.target.parentElement.querySelector('output');
       if (out) out.textContent = e.target.value;
       refreshPartPreview();
+      return;
+    }
+    const fk = e.target.getAttribute && e.target.getAttribute('data-field');
+    if (fk && ui.auto && ui.auto.draft) {
+      (ui.auto.draft.fields || []).forEach(function (f) { if (f.key === fk) f.value = e.target.value; });
       return;
     }
     if (e.target.id === 'ws-budget') {
