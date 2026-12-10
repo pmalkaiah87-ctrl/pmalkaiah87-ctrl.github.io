@@ -583,8 +583,16 @@
     const freightCNY = Math.max(0, Math.round((Number(channel.freightCNY) || 0) * 100) / 100);
     const warehouseCNY = Math.max(0, Math.round((Number(channel.warehouseCostCNY) || 0) * 100) / 100);
     /* 海运费不确定：填了用海运费，没填用到仓成本 */
-    const logisticsCNY = freightCNY > 0 ? freightCNY : warehouseCNY;
-    const logisticsSource = freightCNY > 0 ? 'freight' : (warehouseCNY > 0 ? 'warehouse' : 'none');
+    /* 两种物流口径：
+     * 1) 填了海运费 → 成本含出厂价 + 海运费（海运费优先）
+     * 2) 只填到仓成本 → 到仓成本已含出厂价与物流，不再扣出厂价
+     * 两者都填 → 以海运费为准，到仓成本忽略（界面会标明）
+     */
+    const useFreight = freightCNY > 0;
+    const useWarehouse = !useFreight && warehouseCNY > 0;
+    const logisticsCNY = useFreight ? freightCNY : (useWarehouse ? warehouseCNY : 0);
+    const logisticsSource = useFreight ? 'freight' : (useWarehouse ? 'warehouse' : 'none');
+    const factoryDeducted = !useWarehouse;
     const factoryCNY = Number(product && product.factoryPriceCNY) > 0
       ? Number(product.factoryPriceCNY)
       : (Number(fallbackCostBRL) > 0 ? Math.round((Number(fallbackCostBRL) / brlPerCNY) * 100) / 100 : 0);
@@ -592,7 +600,7 @@
     const commissionCNY = Math.round((commissionBRL / brlPerCNY) * 100) / 100;
     const fixedCNY = Math.round((fixedBRL / brlPerCNY) * 100) / 100;
     const adCNY = Math.round((adBRL / brlPerCNY) * 100) / 100;
-    const costCNY = Math.round((factoryCNY + commissionCNY + fixedCNY + logisticsCNY + adCNY) * 100) / 100;
+    const costCNY = Math.round(((factoryDeducted ? factoryCNY : 0) + commissionCNY + fixedCNY + logisticsCNY + adCNY) * 100) / 100;
     const profitCNY = Math.round((priceCNY - costCNY) * 100) / 100;
     return {
       priceBRL: priceBRL,
@@ -609,6 +617,7 @@
       logisticsCNY: logisticsCNY,
       logisticsBRL: Math.round(logisticsCNY * brlPerCNY * 100) / 100,
       logisticsSource: logisticsSource,
+      factoryDeducted: factoryDeducted,
       adBRL: adBRL,
       adCNY: adCNY,
       costCNY: costCNY,

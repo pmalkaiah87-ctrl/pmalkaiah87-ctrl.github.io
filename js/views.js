@@ -497,7 +497,7 @@
           '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
           '<td class="num">R$ ' + Math.round(r.commissionBRL + r.fixedBRL) + '</td>' +
           '<td class="num">R$ ' + Math.round(r.adBRL) + '</td>' +
-          '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本' : (r.logisticsSource === 'freight' ? '海运费' : '未填')) + '</div></td>' +
+          '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本（不扣出厂价）' : (r.logisticsSource === 'freight' ? '海运费（扣出厂价）' : '未填')) + '</div></td>' +
           '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
           '<td class="num">' + (r.profitBRL == null ? '—' : 'R$ ' + Math.round(r.profitBRL)) + '</td>' +
           '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span></td></tr>';
@@ -682,7 +682,7 @@
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="freightCNY" type="number" min="0" step="0.01" value="' + (ch.freightCNY == null ? '' : ch.freightCNY) + '" placeholder="0"></td>' +
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="warehouseCostCNY" type="number" min="0" step="0.01" value="' + (ch.warehouseCostCNY == null ? '' : ch.warehouseCostCNY) + '" placeholder="0"></td>' +
         '<td class="num">' + (priced ? 'R$ ' + cost.adBRL : '—') + '</td>' +
-        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null ? cost.marginPct + '%' : '—') + '</span><div class="muted small">' + (priced ? 'R$ ' + cost.profitBRL : '待填售价') + (cost.logisticsSource === 'warehouse' ? ' · 用到仓成本' : (cost.logisticsSource === 'freight' ? ' · 用海运费' : '')) + '</div></td>' +
+        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null ? cost.marginPct + '%' : '—') + '</span><div class="muted small">' + (priced ? 'R$ ' + cost.profitBRL : '待填售价') + (cost.logisticsSource === 'warehouse' ? ' · 用到仓成本（不扣出厂价）' : (cost.logisticsSource === 'freight' ? ' · 用海运费（扣出厂价）' : ' · 未填物流')) + '</div></td>' +
         '<td><button class="btn small ghost danger" data-action="del-channel" data-index="' + i + '">删</button></td>' +
         '</tr>';
     }).join('');
@@ -694,7 +694,7 @@
       '<div class="cost-actions"><button class="btn" data-action="add-channel">+ 新增渠道</button><button class="btn primary" data-action="save-cost" data-id="' + p.id + '">保存</button></div>' +
       '</div>' +
       '<div class="table-wrap"><table class="data-table channel-table"><thead><tr><th>平台</th><th>渠道名</th><th>币种</th><th>售价</th><th>佣金 + 服务费</th><th>海运费(¥)</th><th>到仓成本(¥)</th><th>广告售后 10%</th><th>毛利</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="muted small">毛利 = 售价 − 出厂价 − 售价×佣金率 − 服务费 − 广告售后 − 物流成本；物流成本 = 海运费（填了）否则到仓成本。出厂价与物流费用人民币，平台费按 BRL 从售价折算回人民币。费率表见「渠道毛利」页。</p>' +
+      '<p class="muted small">毛利 = 售价 − 佣金 − 服务费 − 广告售后 − 物流成本，再视口径扣出厂价：<b>填了海运费</b> → 扣出厂价 + 海运费；<b>只填到仓成本</b> → 不扣出厂价（到仓成本已含出厂价与物流）；<b>两者都填</b> → 以海运费为准，到仓成本忽略。费率表见「渠道毛利」页。</p>' +
       '</section>';
   }
 
@@ -727,7 +727,7 @@
         '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
         '<td class="num">R$ ' + Math.round(r.commissionBRL + r.fixedBRL) + '</td>' +
         '<td class="num">R$ ' + Math.round(r.adBRL) + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本' : (r.logisticsSource === 'freight' ? '海运费' : '未填')) + '</div></td>' +
+        '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本（不扣出厂价）' : (r.logisticsSource === 'freight' ? '海运费（扣出厂价）' : '未填')) + '</div></td>' +
         '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
         '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span><div class="muted small">R$ ' + Math.round(r.profitBRL) + '</div></td></tr>';
     }).join('') : '<tr><td colspan="9" class="muted">暂无渠道</td></tr>';
@@ -747,7 +747,7 @@
       '<div class="info-grid">' +
       '<section class="panel"><h3>实时汇率（1 单位外币 = ? BRL）</h3><div class="fx-list">' + fxRows + '</div>' +
       '<p class="muted small">1 CNY ≈ ' + (cnyBrl == null ? '—' : cnyBrl.toFixed(3)) + ' BRL · 数据源：' + esc(settings.fxSource || '内置兜底') + ' · 更新于 ' + esc(updated) + '</p></section>' +
-      '<section class="panel"><h3>毛利公式</h3><p class="muted">毛利 = 售价 − 出厂价 − 售价 × 佣金率 − 固定服务费 − 广告和售后（售价 × 10%）− 物流成本；物流成本 = 海运费（填了）否则到仓成本。</p>' +
+      '<section class="panel"><h3>毛利公式</h3><p class="muted">口径一（填了海运费）：毛利 = 售价 − 出厂价 − 佣金 − 服务费 − 广告售后（售价 × 10%）− 海运费。<br>口径二（只填到仓成本）：毛利 = 售价 − 佣金 − 服务费 − 广告售后 − 到仓成本（到仓成本已含出厂价与物流，<b>不再扣出厂价</b>）。<br>两者都填：<b>以海运费为准</b>，到仓成本忽略。</p>' +
       '<p class="muted small">售价按当地币种填；平台佣金与固定服务费按售价（BRL）区间自动套用；出厂价、海运费、到仓成本用人民币；成本与毛利先在人民币口径汇总，再按实时汇率折算 R$ 展示。费率为参考值，以平台后台为准。</p></section>' +
       '</div>' +
       '<section class="panel"><h3>平台费率（按售价区间自动套用）</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>平台</th><th>售价区间 → 佣金 + 固定服务费</th><th>来源</th></tr></thead><tbody>' + feeRows + '</tbody></table></div></section>' +
