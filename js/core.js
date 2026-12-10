@@ -580,9 +580,9 @@
     const fixedBRL = Math.round((fee.fixed || 0) * 100) / 100;
     const adPct = Number(st.adPct) || 0;
     const adBRL = Math.round(priceBRL * adPct) / 100;
-    const freightCNY = Math.max(0, Math.round((Number(channel.freightCNY) || 0) * 100) / 100);
+    const freightCNY = Math.min(1e6, Math.max(0, Math.round((Number(channel.freightCNY) || 0) * 100) / 100));
     const warehouseCurrency = channel.warehouseCurrency || 'CNY';
-    const warehouseAmount = Math.max(0, Number(channel.warehouseCostCNY) || 0);
+    const warehouseAmount = Math.min(1e6, Math.max(0, Number(channel.warehouseCostCNY) || 0));
     const cnyPerUnit = warehouseCurrency === 'CNY' ? 1 : (brlPerCNY > 0 ? (Number(st.fx[warehouseCurrency]) || 0) / brlPerCNY : 0);
     const warehouseCNY = Math.max(0, Math.round(warehouseAmount * cnyPerUnit * 100) / 100);
     /* 海运费不确定：填了用海运费，没填用到仓成本 */

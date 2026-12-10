@@ -494,13 +494,13 @@
       '<div class="table-wrap"><table class="data-table"><thead><tr><th>渠道</th><th>售价</th><th>佣金+服务费</th><th>广告售后 10%</th><th>物流成本</th><th>成本</th><th>毛利</th><th>毛利率</th></tr></thead><tbody>' +
       chRows.map(function (r) {
         return '<tr><td><b>' + esc((r.channel.country || '') + ' · ' + (r.channel.platform || '') + ' · ' + (r.channel.name || '')) + '</b></td>' +
-          '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
-          '<td class="num">R$ ' + Math.round(r.commissionBRL + r.fixedBRL) + '</td>' +
-          '<td class="num">R$ ' + Math.round(r.adBRL) + '</td>' +
-          '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本（不扣出厂价）' : (r.logisticsSource === 'freight' ? '海运费（扣出厂价）' : '未填')) + '</div></td>' +
-          '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
-          '<td class="num">' + (r.profitBRL == null ? '—' : 'R$ ' + Math.round(r.profitBRL)) + '</td>' +
-          '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span></td></tr>';
+          '<td class="num">R$ ' + fmtNum(r.priceBRL) + '</td>' +
+          '<td class="num">R$ ' + fmtNum(r.commissionBRL + r.fixedBRL) + '</td>' +
+          '<td class="num">R$ ' + fmtNum(r.adBRL) + '</td>' +
+          '<td class="num">R$ ' + fmtNum(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本（不扣出厂价）' : (r.logisticsSource === 'freight' ? '海运费（扣出厂价）' : '未填')) + '</div></td>' +
+          '<td class="num">R$ ' + fmtNum(r.costBRL) + '</td>' +
+          '<td class="num">' + (r.profitBRL == null ? '—' : 'R$ ' + fmtNum(r.profitBRL)) + '</td>' +
+          '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null || Math.abs(r.marginPct) > 999 ? '—' : r.marginPct + '%') + '</span></td></tr>';
       }).join('') + '</tbody></table></div></section>' : '';
     return crumbs +
       '<div class="page-head"><div><h1>方案对比 · ' + esc(p.name) + '</h1>' +
@@ -655,6 +655,10 @@
     return cost.marginPct >= 25 ? 'good' : cost.marginPct >= 10 ? 'ok' : cost.marginPct >= 0 ? 'warn' : 'bad';
   }
 
+  function fmtNum(n) {
+    return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  }
+
   function presetChannels() {
     return (C.CHANNEL_PRESETS || []).map(function (preset) {
       return { preset: preset.key, country: preset.country, platform: preset.platform, name: preset.name, currency: preset.currency, price: '', freightCNY: 0, warehouseCostCNY: 0, warehouseCurrency: 'CNY' };
@@ -680,10 +684,10 @@
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="price" type="number" min="0" step="0.01" value="' + (ch.price == null ? '' : ch.price) + '" placeholder="填售价"></td>' +
         '<td class="fee-cell"><div>' + (priced ? feeText(cost) : '填售价后自动套用') + '</div><div class="muted small">' + (priced ? '佣金 R$ ' + cost.commissionBRL + ' + 服务费 R$ ' + cost.fixedBRL : '') + '</div></td>' +
         '<td><input class="cell-input num" data-ch="' + i + '" data-field="freightCNY" type="number" min="0" step="0.01" value="' + (ch.freightCNY == null ? '' : ch.freightCNY) + '" placeholder="0"></td>' +
-        '<td><div class="inline-field warehouse-cell"><input class="cell-input num" data-ch="' + i + '" data-field="warehouseCostCNY" type="number" min="0" step="0.01" value="' + (ch.warehouseCostCNY == null ? '' : ch.warehouseCostCNY) + '" placeholder="0">' +
+        '<td><div class="inline-field warehouse-cell"><input class="cell-input num" data-ch="' + i + '" data-field="warehouseCostCNY" type="number" min="0" step="0.01" value="' + (ch.warehouseCostCNY == null ? '' : ch.warehouseCostCNY) + '" placeholder="0" title="到仓成本金额（按右侧币种填写）">' +
         '<select class="cell-input" data-ch="' + i + '" data-field="warehouseCurrency" title="到仓成本币种">' + currencyOptions(ch.warehouseCurrency || 'CNY') + '</select></div></td>' +
-        '<td class="num">' + (priced ? 'R$ ' + cost.adBRL : '—') + '</td>' +
-        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null ? cost.marginPct + '%' : '—') + '</span><div class="muted small">' + (priced ? 'R$ ' + cost.profitBRL : '待填售价') + (cost.logisticsSource === 'warehouse' ? ' · 用到仓成本（不扣出厂价）' : (cost.logisticsSource === 'freight' ? ' · 用海运费（扣出厂价）' : ' · 未填物流')) + '</div></td>' +
+        '<td class="num" title="广告与售后：售价 × 10%">' + (priced ? 'R$ ' + fmtNum(cost.adBRL) : '—') + '</td>' +
+        '<td class="num"><span class="score-chip ' + channelMarginClass(cost) + '">' + (priced && cost.marginPct != null && Math.abs(cost.marginPct) <= 999 ? cost.marginPct + '%' : '—') + '</span><div class="muted small" title="' + (priced ? '毛利 R$ ' + fmtNum(cost.profitBRL) : '待填售价') + (cost.logisticsSource === 'warehouse' ? ' · 用到仓成本（不扣出厂价）' : (cost.logisticsSource === 'freight' ? ' · 用海运费（扣出厂价）' : ' · 未填物流')) + '">' + (priced ? 'R$ ' + fmtNum(cost.profitBRL) : '待填售价') + (cost.logisticsSource === 'warehouse' ? ' · 用到仓成本（不扣出厂价）' : (cost.logisticsSource === 'freight' ? ' · 用海运费（扣出厂价）' : ' · 未填物流')) + '</div></td>' +
         '<td><button class="btn small ghost danger" data-action="del-channel" data-index="' + i + '">删</button></td>' +
         '</tr>';
     }).join('');
@@ -725,12 +729,12 @@
       return '<tr><td><b>' + esc(r.product.name) + '</b></td>' +
         '<td>' + esc((r.channel.country || '') + ' · ' + (r.channel.platform || '') + ' · ' + (r.channel.name || '')) + '</td>' +
         '<td class="num">' + esc(r.channel.currency || 'BRL') + ' ' + (r.channel.price || '—') + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.priceBRL) + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.commissionBRL + r.fixedBRL) + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.adBRL) + '</td>' +
-        '<td class="num">R$ ' + Math.round(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本（不扣出厂价）' : (r.logisticsSource === 'freight' ? '海运费（扣出厂价）' : '未填')) + '</div></td>' +
-        '<td class="num">R$ ' + Math.round(r.costBRL) + '</td>' +
-        '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null ? '—' : r.marginPct + '%') + '</span><div class="muted small">R$ ' + Math.round(r.profitBRL) + '</div></td></tr>';
+        '<td class="num">R$ ' + fmtNum(r.priceBRL) + '</td>' +
+        '<td class="num">R$ ' + fmtNum(r.commissionBRL + r.fixedBRL) + '</td>' +
+        '<td class="num">R$ ' + fmtNum(r.adBRL) + '</td>' +
+        '<td class="num">R$ ' + fmtNum(r.logisticsBRL) + '<div class="muted small">' + (r.logisticsSource === 'warehouse' ? '到仓成本（不扣出厂价）' : (r.logisticsSource === 'freight' ? '海运费（扣出厂价）' : '未填')) + '</div></td>' +
+        '<td class="num">R$ ' + fmtNum(r.costBRL) + '</td>' +
+        '<td class="num"><span class="score-chip ' + channelMarginClass(r) + '">' + (r.marginPct == null || Math.abs(r.marginPct) > 999 ? '—' : r.marginPct + '%') + '</span><div class="muted small">R$ ' + fmtNum(r.profitBRL) + '</div></td></tr>';
     }).join('') : '<tr><td colspan="9" class="muted">暂无渠道</td></tr>';
     const fxRows = ['USD', 'ARS', 'CLP', 'MXN'].map(function (cur) {
       return '<div class="fx-row"><span>' + cur + ' → BRL</span><b>' + (settings.fx[cur] == null ? '—' : settings.fx[cur]) + '</b></div>';

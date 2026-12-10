@@ -609,9 +609,9 @@
           ch.platform = raw.platform || ch.platform || '自定义';
           ch.name = raw.name || '';
           ch.currency = raw.currency || 'BRL';
-          ch.price = Number(raw.price) || 0;
-          ch.freightCNY = Number(raw.freightCNY) || 0;
-          ch.warehouseCostCNY = Number(raw.warehouseCostCNY) || 0;
+          ch.price = Math.min(Math.max(0, Number(raw.price) || 0), 1e7);
+          ch.freightCNY = Math.min(Math.max(0, Number(raw.freightCNY) || 0), 1e6);
+          ch.warehouseCostCNY = Math.min(Math.max(0, Number(raw.warehouseCostCNY) || 0), 1e6);
           ch.warehouseCurrency = raw.warehouseCurrency || 'CNY';
           list[i] = ch;
         });
