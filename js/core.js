@@ -460,7 +460,7 @@
   }
 
   /* ---------- 渠道售价 / 汇率 / 平台费率 / 成本区间 ---------- */
-  const CURRENCIES = ['BRL', 'USD', 'ARS', 'CLP', 'MXN'];
+  const CURRENCIES = ['BRL', 'USD', 'ARS', 'CLP', 'MXN', 'CNY'];
   const DEFAULT_SETTINGS = {
     fx: { BRL: 1, CNY: 0.78, USD: 7.2, ARS: 0.006, CLP: 0.0075, MXN: 0.38 },
     fxAt: '',
@@ -581,7 +581,10 @@
     const adPct = Number(st.adPct) || 0;
     const adBRL = Math.round(priceBRL * adPct) / 100;
     const freightCNY = Math.max(0, Math.round((Number(channel.freightCNY) || 0) * 100) / 100);
-    const warehouseCNY = Math.max(0, Math.round((Number(channel.warehouseCostCNY) || 0) * 100) / 100);
+    const warehouseCurrency = channel.warehouseCurrency || 'CNY';
+    const warehouseAmount = Math.max(0, Number(channel.warehouseCostCNY) || 0);
+    const cnyPerUnit = warehouseCurrency === 'CNY' ? 1 : (brlPerCNY > 0 ? (Number(st.fx[warehouseCurrency]) || 0) / brlPerCNY : 0);
+    const warehouseCNY = Math.max(0, Math.round(warehouseAmount * cnyPerUnit * 100) / 100);
     /* 海运费不确定：填了用海运费，没填用到仓成本 */
     /* 两种物流口径：
      * 1) 填了海运费 → 成本含出厂价 + 海运费（海运费优先）
@@ -614,6 +617,9 @@
       freightBRL: Math.round(logisticsCNY * brlPerCNY * 100) / 100,
       warehouseCNY: warehouseCNY,
       warehouseBRL: Math.round(warehouseCNY * brlPerCNY * 100) / 100,
+      warehouseCurrency: warehouseCurrency,
+      warehouseAmount: warehouseAmount,
+      warehouseRate: cnyPerUnit,
       logisticsCNY: logisticsCNY,
       logisticsBRL: Math.round(logisticsCNY * brlPerCNY * 100) / 100,
       logisticsSource: logisticsSource,

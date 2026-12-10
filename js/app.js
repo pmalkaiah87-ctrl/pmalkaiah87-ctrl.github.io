@@ -612,6 +612,7 @@
           ch.price = Number(raw.price) || 0;
           ch.freightCNY = Number(raw.freightCNY) || 0;
           ch.warehouseCostCNY = Number(raw.warehouseCostCNY) || 0;
+          ch.warehouseCurrency = raw.warehouseCurrency || 'CNY';
           list[i] = ch;
         });
         product.channels = list;
@@ -632,7 +633,8 @@
           currency: 'BRL',
           price: 0,
           freightCNY: 0,
-          warehouseCostCNY: 0
+          warehouseCostCNY: 0,
+          warehouseCurrency: 'CNY'
         });
         persist();
         render();
