@@ -16,6 +16,8 @@
     matView: 'table',
     modelTier: 'standard',
     modelChannel: '',
+    sidebarCollapsed: false,
+    sidebarOpen: {},
     selectedPart: null,
     expanded: {},
     matById: {},
@@ -73,6 +75,7 @@
     if (seg[0] === 'workshop' && seg[1]) return { name: 'workshop', id: seg[1] };
     if (seg[0] === 'report' && seg[1]) return { name: 'report', id: seg[1] };
     if (seg[0] === 'compare' && seg[1]) return { name: 'compare', id: seg[1] };
+    if (seg[0] === 'category' && seg[1]) return { name: 'category', id: seg[1] };
     if (seg[0] === 'model' && seg[1]) return { name: 'model', id: seg[1] };
     if (seg[0] === 'import') return { name: 'import' };
     if (seg[0] === 'channels') return { name: 'channels' };
@@ -94,18 +97,19 @@
     else if (route.name === 'report') html = V.reportPage(state, ui, route.id);
     else if (route.name === 'compare') html = V.comparePage(state, ui, route.id);
     else if (route.name === 'model') html = V.modelPage(state, ui, route.id);
+    else if (route.name === 'category') html = V.categoryPage(state, ui, route.id);
     else if (route.name === 'channels') html = V.channelsPage(state, ui);
     else if (route.name === 'import') html = V.importPage(state, ui, ui.importPlan);
     else html = V.productsPage(state, ui);
 
     const y = window.scrollY;
-    app.innerHTML = html;
+    const collapsed = !!ui.sidebarCollapsed;
+    app.innerHTML = '<div class="app-shell' + (collapsed ? ' collapsed' : '') + '">' +
+      V.sidebar(state, ui, route) +
+      '<div class="content">' +
+      (collapsed ? '<button class="side-expand" data-action="toggle-sidebar" title="展开侧边栏">☰ 展开导航</button>' : '') +
+      html + '</div></div>';
     window.scrollTo(0, isNewRoute ? 0 : y);
-
-    const navKey = route.name === 'materials' ? 'materials' : route.name === 'channels' ? 'channels' : 'products';
-    document.querySelectorAll('[data-nav]').forEach(function (a) {
-      a.classList.toggle('on', a.getAttribute('data-nav') === navKey);
-    });
 
     if (route.name === 'report') {
       const p = getProduct(route.id);
@@ -573,6 +577,15 @@
     switch (action) {
       case 'filter-cat': ui.cat = el.getAttribute('data-cat'); render(); break;
       case 'filter-family': ui.family = el.getAttribute('data-family'); render(); break;
+      case 'toggle-sidebar':
+        ui.sidebarCollapsed = !ui.sidebarCollapsed;
+        S.setPref('sidebarCollapsed', ui.sidebarCollapsed);
+        render();
+        break;
+      case 'toggle-side-group':
+        ui.sidebarOpen[id] = !(ui.sidebarOpen[id] !== false);
+        render();
+        break;
       case 'mat-view': ui.matView = el.getAttribute('data-view'); render(); break;
       case 'model-tier': ui.modelTier = el.getAttribute('data-tier'); render(); break;
       case 'import-bom': {
@@ -865,6 +878,7 @@
       set.schemes.forEach(function (s) { s.cost = C.evaluateCost(p, s, state.materials); });
     });
     window.addEventListener('hashchange', render);
+    ui.sidebarCollapsed = !!S.getPref('sidebarCollapsed', false);
     render();
     const today = new Date().toISOString().slice(0, 10);
     const stale = !state.settings.fxAt || String(state.settings.fxAt).slice(0, 10) !== today;

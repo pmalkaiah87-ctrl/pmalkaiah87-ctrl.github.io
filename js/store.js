@@ -6,7 +6,8 @@
     products: PREFIX + '.products',
     materials: PREFIX + '.materials',
     schemeSets: PREFIX + '.schemeSets',
-    settings: PREFIX + '.settings'
+    settings: PREFIX + '.settings',
+    prefs: PREFIX + '.prefs'
   };
   let memory = {};
   let available = true;
@@ -99,6 +100,17 @@
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 200);
   }
 
+  function getPref(key, fallback) {
+    const all = read(K.prefs, {}) || {};
+    return Object.prototype.hasOwnProperty.call(all, key) ? all[key] : fallback;
+  }
+
+  function setPref(key, value) {
+    const all = read(K.prefs, {}) || {};
+    all[key] = value;
+    write(K.prefs, all);
+  }
+
   root.TDStore = {
     load: load,
     saveAll: saveAll,
@@ -107,6 +119,8 @@
     parseJSON: parseJSON,
     download: download,
     clone: clone,
+    getPref: getPref,
+    setPref: setPref,
     storageAvailable: available
   };
 })(typeof window !== 'undefined' ? window : globalThis);

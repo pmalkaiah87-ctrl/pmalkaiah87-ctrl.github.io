@@ -58,30 +58,83 @@
     return '未绑定材料';
   }
 
-  /* ============== 产品库 ============== */
+  /* ============== 侧边栏 / 总览 / 品类 ============== */
+  function sidebar(state, ui, route) {
+    const activeCat = route.name === 'category' ? route.id : '';
+    const activeProduct = route.name === 'product' ? route.id : '';
+    const activeTool = route.name === 'materials' ? 'materials' : route.name === 'channels' ? 'channels' : route.name === 'import' ? 'import' : '';
+    const cats = (root.TD_SEED && root.TD_SEED.categories) || [];
+    const groups = cats.map(function (c) {
+      const ps = state.products.filter(function (p) { return p.category === c.id; });
+      const open = ui.sidebarOpen[c.id] !== false;
+      const items = open ? ps.map(function (p) {
+        return '<a class="side-product' + (activeProduct === p.id ? ' on' : '') + '" href="#/product/' + p.id + '">' + esc(p.name) + '</a>';
+      }).join('') : '';
+      return '<div class="side-group">' +
+        '<div class="side-group-head" data-action="toggle-side-group" data-id="' + c.id + '"><span class="twisty">' + (open ? '▾' : '▸') + '</span>' + esc(c.name) + '<em>' + ps.length + '</em></div>' +
+        '<a class="side-cat' + (activeCat === c.id ? ' on' : '') + '" href="#/category/' + c.id + '">查看品类</a>' + items + '</div>';
+    }).join('');
+
+    return '<aside class="sidebar">' +
+      '<div class="side-head"><span>导航</span><button class="side-toggle" data-action="toggle-sidebar" title="收起侧边栏">«</button></div>' +
+      '<a class="side-link' + (route.name === 'products' ? ' on' : '') + '" href="#/products">总览</a>' +
+      '<div class="side-section">产品品类</div>' + groups +
+      '<div class="side-section">工具</div>' +
+      '<a class="side-link' + (activeTool === 'materials' ? ' on' : '') + '" href="#/materials">材料库</a>' +
+      '<a class="side-link' + (activeTool === 'channels' ? ' on' : '') + '" href="#/channels">渠道毛利</a>' +
+      '<a class="side-link' + (activeTool === 'import' ? ' on' : '') + '" href="#/import">导入 BOM</a>' +
+      '</aside>';
+  }
+
+  function statCard(label, value, hint) {
+    return '<div class="stat-card"><span>' + esc(label) + '</span><b>' + esc(String(value)) + '</b><em>' + esc(hint) + '</em></div>';
+  }
+
   function productsPage(state, ui) {
-    const cats = [{ id: 'all', name: '全部' }].concat(root.TD_SEED.categories);
-    const chips = cats.map(function (c) {
-      return '<button class="chip filter ' + (ui.cat === c.id ? 'on' : '') + '" data-action="filter-cat" data-cat="' + c.id + '">' + esc(c.name) + '</button>';
+    const cats = (root.TD_SEED && root.TD_SEED.categories) || [];
+    const parts = state.products.reduce(function (n, p) { return n + partCount(p); }, 0);
+    const schemes = Object.keys(state.schemeSets || {}).length;
+    const stats = '<div class="stat-grid">' +
+      statCard('产品', state.products.length, '覆盖 ' + cats.length + ' 个品类') +
+      statCard('材料', state.materials.length, '8 维定性评分') +
+      statCard('配件', parts, '含分组与包装') +
+      statCard('已生成方案', schemes, '按产品保存') +
+      '</div>';
+    const rows = cats.map(function (c) {
+      const ps = state.products.filter(function (p) { return p.category === c.id; });
+      const pcount = ps.reduce(function (n, p) { return n + partCount(p); }, 0);
+      return '<a class="cat-row" href="#/category/' + c.id + '">' +
+        '<span><b>' + esc(c.name) + '</b><em>' + ps.length + ' 款产品</em></span>' +
+        '<span class="muted">' + pcount + ' 个配件</span><span class="arrow">→</span></a>';
     }).join('');
-
-    const list = state.products.filter(function (p) { return ui.cat === 'all' || p.category === ui.cat; });
-    const cards = list.map(function (p) {
-      return '<a class="product-card" href="#/product/' + p.id + '">' +
-        '<div class="card-top"><span class="chip cat">' + esc(p.categoryName || p.category) + '</span><span class="chip ghost">' + esc(p.subCategory || '') + '</span></div>' +
-        '<div class="card-thumb">' + (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<span class="thumb-empty">暂无整机图</span>') + '</div>' +
-        '<h3>' + esc(p.name) + '</h3>' +
-        '<p class="muted clamp2">' + esc(p.positioning || '') + '</p>' +
-        '<div class="meta-row"><span>' + esc(p.market || '') + '</span><span>' + esc(p.priceBand || '价格待补充') + '</span></div>' +
-        '<div class="card-foot"><span>' + partCount(p) + ' 个配件</span><span>' + (p.competitors || []).length + ' 个竞品</span><span class="arrow">→</span></div>' +
-        '</a>';
-    }).join('');
-
-    return '<div class="page-head"><div><h1>产品库</h1><p class="sub">先拆结构，再定材料，最后按档位出选配。当前覆盖：巴西市场的走步机、动感单车、铁架床、置物架。</p></div>' +
+    return '<div class="page-head"><div><h1>总览</h1><p class="sub">先拆结构，再定材料，最后按档位出选配。左侧选品类或产品，右侧看明细。</p></div>' +
       '<div class="actions"><button class="btn primary" data-action="new-product">+ 新增产品</button><button class="btn ghost" data-action="reset-demo">恢复示例数据</button></div></div>' +
-      '<div class="filter-bar">' + chips + '<span class="spacer"></span><span class="muted small">数据存本地浏览器；可用右上角导出备份</span></div>' +
-      (list.length ? '<div class="product-grid">' + cards + '</div>' :
-        '<div class="empty big"><p>这个品类下还没有产品。</p><button class="btn primary" data-action="new-product">+ 新增产品</button></div>');
+      stats +
+      '<div class="two-col">' +
+      '<section class="panel"><h3>产品品类</h3><div class="cat-list">' + rows + '</div></section>' +
+      '<section class="panel"><h3>工具</h3><div class="quick-links">' +
+      '<a class="quick-link" href="#/import"><b>导入 BOM</b><span>CSV / XLSX，自动匹配材料与成本</span></a>' +
+      '<a class="quick-link" href="#/materials"><b>材料库</b><span>49 种材料的评分、优缺点与替代关系</span></a>' +
+      '<a class="quick-link" href="#/channels"><b>渠道毛利</b><span>汇率与平台佣金自动套用，按国家/平台汇总</span></a>' +
+      '</div></section></div>';
+  }
+
+  function categoryPage(state, ui, catId) {
+    const cats = (root.TD_SEED && root.TD_SEED.categories) || [];
+    const cat = cats.filter(function (c) { return c.id === catId; })[0];
+    const list = state.products.filter(function (p) { return p.category === catId; });
+    const rows = list.map(function (p) {
+      return '<a class="prod-row" href="#/product/' + p.id + '">' +
+        '<span class="prod-thumb">' + (p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy">' : '') + '</span>' +
+        '<span class="prod-main"><b>' + esc(p.name) + '</b><em>' + esc(p.positioning || p.subCategory || '') + '</em></span>' +
+        '<span class="muted small">' + esc(p.priceBand || '价格待补充') + '</span>' +
+        '<span class="muted small">' + partCount(p) + ' 个配件</span>' +
+        '<span class="arrow">→</span></a>';
+    }).join('');
+    return '<div class="crumbs"><a href="#/products">总览</a><span>/</span><span>' + esc(cat ? cat.name : catId) + '</span></div>' +
+      '<div class="page-head"><div><h1>' + esc(cat ? cat.name : catId) + '</h1><p class="sub">共 ' + list.length + ' 款产品，点开看拆解与选配。</p></div>' +
+      '<div class="actions"><button class="btn primary" data-action="new-product">+ 新增产品</button></div></div>' +
+      (list.length ? '<section class="panel"><div class="prod-list">' + rows + '</div></section>' : '<div class="empty big"><p>这个品类下还没有产品。</p></div>');
   }
 
   /* ============== 产品详情 / 拆解 ============== */
@@ -761,7 +814,9 @@
   }
 
   root.TDViews = {
+    sidebar: sidebar,
     productsPage: productsPage,
+    categoryPage: categoryPage,
     productPage: productPage,
     materialsPage: materialsPage,
     workshopPage: workshopPage,
