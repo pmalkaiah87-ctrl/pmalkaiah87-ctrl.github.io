@@ -19,6 +19,7 @@
     sidebarCollapsed: false,
     sidebarOpen: {},
     selectedPart: null,
+    prodView: 'structure',
     expanded: {},
     matById: {},
     drawerMat: null,
@@ -189,6 +190,15 @@
     part.importance = numVal('edit-part-imp', 3);
     part.materialId = val('edit-part-material');
     part.note = val('edit-part-note');
+    part.layer = val('edit-part-layer') || '零件';
+    part.connection = val('edit-part-conn') || '';
+    part.process = [];
+    document.querySelectorAll('#proc-rows .proc-row').forEach(function (row) {
+      const step = row.querySelector('[data-proc-step]');
+      const method = row.querySelector('[data-proc-method]');
+      const note = row.querySelector('[data-proc-note]');
+      if (step) part.process.push({ step: step.value, method: method ? method.value : '', note: note ? note.value : '' });
+    });
     part.requirement = {};
     document.querySelectorAll('[data-req]').forEach(function (inp) {
       part.requirement[inp.getAttribute('data-req')] = Number(inp.value);
@@ -395,6 +405,48 @@
       }
     };
     reader.readAsText(file);
+  }
+
+  /* ---------- 功能 / 检查表 ---------- */
+  const CHECKLIST_TEMPLATE = [
+    '断电 / 泄压，确认设备不带电',
+    '准备工具：内六角、十字批、撬棒、卡簧钳',
+    '拆前拍照，记录螺丝位置与走线',
+    '按由外到内、由上到下的顺序拆解',
+    '零件分袋编号，易损件单独放',
+    '复装后空载试运行并记录异常'
+  ];
+
+  function openFunctionModal(fn) {
+    const product = currentProduct();
+    if (!product) return;
+    ui.modal = { kind: 'function', fn: fn || null };
+    modalEl.innerHTML = '<div class="modal-card">' + V.functionModal(state, product, fn) + '</div>';
+    modalEl.classList.add('open');
+  }
+
+  function saveFunction() {
+    const product = currentProduct();
+    if (!product) return;
+    const form = modalEl.querySelector('form');
+    const id = form ? form.getAttribute('data-fn-id') : '';
+    const name = val('fn-name');
+    if (!name) { toast('功能名不能为空'); return; }
+    const parts = [];
+    modalEl.querySelectorAll('[data-fn-part]').forEach(function (cb) { if (cb.checked) parts.push(cb.getAttribute('data-fn-part')); });
+    const data = { name: name, metric: val('fn-metric'), target: val('fn-target'), principle: val('fn-principle'), parts: parts };
+    product.functions = product.functions || [];
+    if (id) {
+      const fn = product.functions.filter(function (f) { return f.id === id; })[0];
+      if (fn) Object.assign(fn, data);
+    } else {
+      data.id = 'fn-' + Date.now().toString(36);
+      product.functions.push(data);
+    }
+    persist();
+    closeModal();
+    render();
+    toast('已保存功能：' + name);
   }
 
   /* ---------- BOM 导入 ---------- */
@@ -687,6 +739,7 @@
     if (!el) return;
     const action = el.getAttribute('data-action');
     const id = el.getAttribute('data-id');
+    const product = currentProduct();
 
     switch (action) {
       case 'filter-cat': ui.cat = el.getAttribute('data-cat'); render(); break;
@@ -702,6 +755,74 @@
         break;
       case 'mat-view': ui.matView = el.getAttribute('data-view'); render(); break;
       case 'model-tier': ui.modelTier = el.getAttribute('data-tier'); render(); break;
+      case 'prod-view': ui.prodView = el.getAttribute('data-view'); render(); break;
+      case 'fn-new': openFunctionModal(null); break;
+      case 'fn-edit': openFunctionModal(product ? (product.functions || []).filter(function (f) { return f.id === id; })[0] || null : null); break;
+      case 'fn-save': saveFunction(); break;
+      case 'fn-del':
+        if (product && window.confirm('删除这个功能？')) {
+          product.functions = (product.functions || []).filter(function (f) { return f.id !== id; });
+          persist();
+          render();
+          toast('已删除功能');
+        }
+        break;
+      case 'fn-auto':
+        if (!product) break;
+        if ((product.functions || []).length && !window.confirm('已有功能，生成会覆盖，继续？')) break;
+        product.functions = C.suggestFunctions(product);
+        persist();
+        render();
+        toast('已按分组生成 ' + product.functions.length + ' 个功能');
+        break;
+      case 'proc-edit':
+        ui.selectedPart = id;
+        ui.prodView = 'structure';
+        render();
+        break;
+      case 'step-add': {
+        const rows = document.getElementById('proc-rows');
+        if (!rows) break;
+        const hint = rows.querySelector('p.muted');
+        if (hint) hint.remove();
+        rows.insertAdjacentHTML('beforeend', V.procRowHTML('下料', '激光切割', ''));
+        break;
+      }
+      case 'step-del': {
+        const row = el.closest('.proc-row');
+        if (row) row.remove();
+        break;
+      }
+      case 'checklist-add': {
+        if (!product) break;
+        const input = document.getElementById('ck-input');
+        const text = input ? input.value.trim() : '';
+        if (!text) { toast('先填检查项'); break; }
+        product.checklist = product.checklist || [];
+        product.checklist.push({ id: 'ck-' + Date.now().toString(36), item: text, done: false });
+        persist();
+        render();
+        toast('已添加检查项');
+        break;
+      }
+      case 'checklist-del':
+        if (product) {
+          const idx = String(el.getAttribute('data-index'));
+          product.checklist = (product.checklist || []).filter(function (x, i) { return String(i) !== idx; });
+          persist();
+          render();
+        }
+        break;
+      case 'checklist-template':
+        if (product) {
+          if ((product.checklist || []).length && !window.confirm('已有检查项，套用模板会覆盖，继续？')) break;
+          const stamp = Date.now().toString(36);
+          product.checklist = CHECKLIST_TEMPLATE.map(function (t, i) { return { id: 'ck-' + stamp + '-' + i, item: t, done: false }; });
+          persist();
+          render();
+          toast('已套用拆解检查模板');
+        }
+        break;
       case 'import-bom': {
         const bom = document.getElementById('bom-import');
         if (bom) bom.click();
@@ -883,6 +1004,18 @@
   });
 
   document.addEventListener('change', function (e) {
+    const stepSel = e.target.closest && e.target.closest('[data-proc-step]');
+    if (stepSel) {
+      const row = stepSel.closest('.proc-row');
+      const methodSel = row && row.querySelector('[data-proc-method]');
+      if (methodSel) {
+        const lib = C.PROCESS_LIBRARY.filter(function (s) { return s.step === stepSel.value; })[0];
+        methodSel.innerHTML = ((lib && lib.methods) || []).map(function (m) {
+          return '<option value="' + m + '">' + m + '</option>';
+        }).join('');
+      }
+      return;
+    }
     const el = e.target.closest('[data-action]');
     if (!el) {
       if (e.target.id === 'ws-budget') {
@@ -931,6 +1064,16 @@
     }
     if (action === 'import-confirm') {
       updateImportRow(Number(el.getAttribute('data-row')), { confirmed: !!el.checked });
+      return;
+    }
+    if (action === 'checklist-toggle') {
+      const idx = Number(el.getAttribute('data-index'));
+      const product = currentProduct();
+      if (product && product.checklist && product.checklist[idx]) {
+        product.checklist[idx].done = !!el.checked;
+        persist();
+        render();
+      }
       return;
     }
     if (action === 'model-channel') {

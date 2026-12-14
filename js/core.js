@@ -647,6 +647,57 @@
     return { low: Math.round(mid * 0.8), mid: Math.round(mid), high: Math.round(mid * 1.25) };
   }
 
+  /* 拆解方法论：层类型 / 连接方式 / 工艺库 */
+  const LAYERS = ['系统', '总成', '零件', '标准件', '包装'];
+  const CONNECTIONS = ['焊接', '螺栓', '卡扣', '铆接', '胶接', '卡箍', '无'];
+  const PROCESS_LIBRARY = [
+    { step: '下料', methods: ['激光切割', '锯切', '冲压', '裁切'] },
+    { step: '成型', methods: ['折弯', '冲压', '注塑', '挤出', '压铸', '发泡'] },
+    { step: '连接', methods: ['焊接', '螺栓', '铆接', '卡扣', '胶接', '缝制'] },
+    { step: '表面', methods: ['喷塑', '电镀', '阳极氧化', '喷涂', '无'] },
+    { step: '装配', methods: ['预装', '总装', '调试'] },
+    { step: '检验', methods: ['全检', '抽检', '老化测试'] }
+  ];
+
+  /* 单件材料成本（用产品里当前绑定的材料） */
+  function partCost(product, partId, materials) {
+    const part = ((product && product.components) || []).filter(function (c) { return c.id === partId; })[0];
+    const mat = (materials || []).filter(function (m) { return m.id === (part && part.materialId); })[0];
+    if (!part || !mat || !mat.pricePerKg) return 0;
+    return entryWeightKg(part, mat) * (Number(part.qty) || 1) * mat.pricePerKg * PROCESS_MULTIPLIER;
+  }
+
+  /* 功能成本 = 该功能关联部件的材料成本合计 */
+  function functionCost(product, fn, materials) {
+    const ids = (fn && fn.parts) || [];
+    return Math.round(ids.reduce(function (s, id) { return s + partCost(product, id, materials); }, 0));
+  }
+
+  /* 拆解检查表完成度 */
+  function checklistProgress(product) {
+    const list = (product && product.checklist) || [];
+    const done = list.filter(function (i) { return i && i.done; }).length;
+    return { done: done, total: list.length, pct: list.length ? Math.round((done / list.length) * 100) : 0 };
+  }
+
+  /* 从分组一键生成功能骨架 */
+  function suggestFunctions(product) {
+    const groups = ((product && product.components) || []).filter(function (c) { return c.kind === 'group'; });
+    return groups.map(function (g, i) {
+      const parts = ((product && product.components) || []).filter(function (c) {
+        return c.kind === 'part' && (c.parentId || '') === g.id;
+      }).map(function (c) { return c.id; });
+      return {
+        id: 'fn-' + ((product && product.id) || 'p') + '-' + (i + 1),
+        name: g.name,
+        metric: '',
+        target: '',
+        parts: parts,
+        principle: ''
+      };
+    });
+  }
+
   /* 整机材料成本区间：逐件按区间累加 */
   function schemeCostRange(product, scheme, materials) {
     const matById = {};
@@ -781,6 +832,13 @@
     familiesFor: familiesFor,
     candidateMaterials: candidateMaterials,
     PROCESS_MULTIPLIER: PROCESS_MULTIPLIER,
+    LAYERS: LAYERS,
+    CONNECTIONS: CONNECTIONS,
+    PROCESS_LIBRARY: PROCESS_LIBRARY,
+    partCost: partCost,
+    functionCost: functionCost,
+    checklistProgress: checklistProgress,
+    suggestFunctions: suggestFunctions,
     parsePriceBand: parsePriceBand,
     applyEconomics: applyEconomics,
     entryWeightKg: entryWeightKg,

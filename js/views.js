@@ -185,6 +185,16 @@
     const impOpts = [1, 2, 3, 4, 5].map(function (n) {
       return '<option value="' + n + '"' + (n === part.importance ? ' selected' : '') + '>' + n + ' · ' + ['', '边缘', '次要', '一般', '重要', '核心'][n] + '</option>';
     }).join('');
+    const curLayer = part.layer || (part.role === '包装' ? '包装' : '零件');
+    const layerOpts = C.LAYERS.map(function (l) {
+      return '<option value="' + l + '"' + (l === curLayer ? ' selected' : '') + '>' + l + '</option>';
+    }).join('');
+    const connOpts = ['', '焊接', '螺栓', '卡扣', '铆接', '胶接', '卡箍', '无'].map(function (c) {
+      return '<option value="' + esc(c) + '"' + ((part.connection || '') === c ? ' selected' : '') + '>' + (c || '—') + '</option>';
+    }).join('');
+    const procRows = (part.process || []).map(function (s) {
+      return procRowHTML(s.step, s.method, s.note);
+    }).join('');
     const sliders = C.DIMS.map(function (d) {
       return '<div class="req-row"><label>' + d.label + '</label>' +
         '<input type="range" min="1" max="5" step="1" data-req="' + d.key + '" value="' + req[d.key] + '">' +
@@ -215,16 +225,39 @@
       '<label class="field"><span>数量</span><input id="edit-part-qty" type="number" min="1" max="999" value="' + (part.qty || 1) + '"></label>' +
       '</div>' +
       '<label class="field"><span>重要度</span><select id="edit-part-imp">' + impOpts + '</select></label>' +
+      '<div class="field-row">' +
+      '<label class="field"><span>层类型</span><select id="edit-part-layer">' + layerOpts + '</select></label>' +
+      '<label class="field"><span>连接方式</span><select id="edit-part-conn">' + connOpts + '</select></label>' +
+      '</div>' +
       '<label class="field"><span>材料</span><div class="mat-pick"><select id="edit-part-material">' + materialOptions(cand, part.materialId) + '</select><span class="mat-swatch-preview">' + (mat && window.TDModel ? window.TDModel.swatchSVG(mat, 28) : '') + '</span></div></label>' +
       '<div id="live-score" class="live-score ' + scoreClass(score) + '"><b>' + (score == null ? '—' : score) + '</b><span>' + (desc ? esc(desc.text) : '未绑定材料，先选一个看匹配度') + '</span></div>' +
       '<div class="field" style="margin-top:6px"><span class="lbl">需求权重（1-5，决定材料排序）</span>' + sliders + '</div>' +
       '<div class="field" style="margin-top:6px"><span class="lbl">替代材料（按当前需求排序）</span><div class="alts">' + altBtns + '</div></div>' +
+      '<div class="field" style="margin-top:6px"><span class="lbl">工艺链（下料 → 成型 → 连接 → 表面 → 装配 → 检验）</span>' +
+      '<div id="proc-rows" class="proc-rows">' + (procRows || '<p class="muted small">还没有工艺步骤</p>') + '</div>' +
+      '<button type="button" class="btn small ghost" data-action="step-add">+ 添加工艺步骤</button></div>' +
       '<label class="field"><span>备注</span><textarea id="edit-part-note" rows="2">' + esc(part.note || '') + '</textarea></label>' +
       '<div class="form-actions">' +
       '<button type="button" class="btn primary" data-action="save-part" data-id="' + part.id + '">保存</button>' +
       '<button type="button" class="btn" data-action="add-child" data-id="' + part.id + '">+ 子配件</button>' +
       '<button type="button" class="btn danger ghost" data-action="delete-part" data-id="' + part.id + '">删除</button>' +
       '</div></form>';
+  }
+
+  function procRowHTML(step, method, note) {
+    const lib = C.PROCESS_LIBRARY;
+    const stepOpts = lib.map(function (s) {
+      return '<option value="' + esc(s.step) + '"' + (s.step === step ? ' selected' : '') + '>' + esc(s.step) + '</option>';
+    }).join('');
+    const cur = lib.filter(function (s) { return s.step === step; })[0] || lib[0];
+    const methodOpts = (cur.methods || []).map(function (m) {
+      return '<option value="' + esc(m) + '"' + (m === method ? ' selected' : '') + '>' + esc(m) + '</option>';
+    }).join('');
+    return '<div class="proc-row">' +
+      '<select class="proc-step" data-proc-step>' + stepOpts + '</select>' +
+      '<select class="proc-method" data-proc-method>' + methodOpts + '</select>' +
+      '<input class="proc-note" data-proc-note placeholder="备注（可选）" value="' + esc(note || '') + '">' +
+      '<button type="button" class="btn small ghost danger" data-action="step-del">删</button></div>';
   }
 
   function productPage(state, ui, id) {
@@ -274,7 +307,15 @@
       '<section class="panel info"><h3>市场与合规备注</h3><ul class="notes">' + (notes || '<li class="muted">暂无备注</li>') + '</ul></section>' +
       '</div>' +
       channelPanel(state, p) +
-      '<div class="workspace">' +
+      '<div class="view-tabs">' + viewTabs(ui.prodView || 'structure') + '</div>' +
+      (ui.prodView === 'function' ? functionPanel(state, ui, p) :
+        ui.prodView === 'process' ? processPanel(state, ui, p) :
+          ui.prodView === 'checklist' ? checklistPanel(state, ui, p) :
+            structurePanel(state, ui, p, tree));
+  }
+
+  function structurePanel(state, ui, p, tree) {
+    return '<div class="workspace">' +
       '<section class="panel tree-panel"><div class="panel-head"><h3>配件拆解</h3>' +
       '<button class="btn small" data-action="add-part" data-parent="">+ 顶层部件</button></div>' +
       '<div class="tree">' + tree + '</div>' +
@@ -282,6 +323,100 @@
       '</section>' +
       '<aside class="panel detail-panel">' + partDrawer(state, ui, p) + '</aside>' +
       '</div>';
+  }
+
+  function viewTabs(current) {
+    const tabs = [
+      { key: 'structure', label: '结构拆解' },
+      { key: 'function', label: '功能拆解' },
+      { key: 'process', label: '材料工艺' },
+      { key: 'checklist', label: '拆解检查表' }
+    ];
+    return tabs.map(function (t) {
+      return '<button class="view-tab' + (current === t.key ? ' on' : '') + '" data-action="prod-view" data-view="' + t.key + '">' + t.label + '</button>';
+    }).join('');
+  }
+
+  function functionPanel(state, ui, p) {
+    const fns = p.functions || [];
+    const cards = fns.map(function (fn) {
+      const parts = (fn.parts || []).map(function (pid) {
+        const c = p.components.filter(function (x) { return x.id === pid; })[0];
+        if (!c) return '';
+        const m = ui.matById[c.materialId];
+        const cost = Math.round(C.partCost(p, pid, state.materials));
+        return '<span class="fn-part"><b>' + esc(c.name) + '</b><em>' + esc(m ? m.name : '未绑定') + '</em><i>R$ ' + (isFinite(cost) ? cost : 0) + '</i></span>';
+      }).join('');
+      const total = C.functionCost(p, fn, state.materials);
+      return '<article class="fn-card">' +
+        '<div class="fn-head"><h3>' + esc(fn.name) + '</h3><span class="fn-cost">R$ ' + total + '</span></div>' +
+        '<p class="fn-meta">' + esc(fn.metric || '未填指标') + (fn.target ? ' · 目标 ' + esc(fn.target) : '') + '</p>' +
+        (fn.principle ? '<p class="fn-principle">' + esc(fn.principle) + '</p>' : '') +
+        '<div class="fn-parts">' + (parts || '<span class="muted small">未关联部件</span>') + '</div>' +
+        '<div class="fn-actions"><button class="btn small ghost" data-action="fn-edit" data-id="' + esc(fn.id) + '">编辑</button>' +
+        '<button class="btn small ghost danger" data-action="fn-del" data-id="' + esc(fn.id) + '">删除</button></div>' +
+        '</article>';
+    }).join('');
+    return '<div class="fn-toolbar"><button class="btn small primary" data-action="fn-new">+ 新增功能</button>' +
+      '<button class="btn small ghost" data-action="fn-auto">从分组生成功能</button>' +
+      '<span class="muted small">功能 = 指标 + 实现部件 + 设计原理；成本按当前绑定材料估算。</span></div>' +
+      (cards ? '<div class="fn-grid">' + cards + '</div>' : '<div class="empty big"><p>还没有功能拆解。先「从分组生成功能」，再补指标与原理。</p></div>');
+  }
+
+  function processPanel(state, ui, p) {
+    const parts = p.components.filter(function (c) { return c.kind === 'part'; });
+    const rows = parts.map(function (c) {
+      const m = ui.matById[c.materialId];
+      const steps = (c.process || []).map(function (s) {
+        return '<span class="proc-chip">' + esc(s.step) + (s.method ? ' · ' + esc(s.method) : '') + '</span>';
+      }).join('');
+      const cost = Math.round(C.partCost(p, c.id, state.materials));
+      return '<tr data-action="proc-edit" data-id="' + esc(c.id) + '" tabindex="0">' +
+        '<td><b>' + esc(c.name) + '</b></td>' +
+        '<td>' + esc(m ? m.name : '—') + '</td>' +
+        '<td>' + esc(c.layer || (c.role === '包装' ? '包装' : '零件')) + '</td>' +
+        '<td>' + esc(c.connection || '—') + '</td>' +
+        '<td class="proc-chain">' + (steps || '<span class="muted small">未录入</span>') + '</td>' +
+        '<td>R$ ' + cost + '</td></tr>';
+    }).join('');
+    return '<div class="fn-toolbar"><span class="muted small">点任意行在「结构拆解」里打开该部件，编辑工艺链与连接方式。</span></div>' +
+      '<section class="panel"><div class="table-wrap"><table class="data-table proc-table"><thead><tr><th>部件</th><th>材料</th><th>层</th><th>连接</th><th>工艺链</th><th>材料成本</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="muted">还没有部件</td></tr>') + '</tbody></table></div></section>';
+  }
+
+  function checklistPanel(state, ui, p) {
+    const list = p.checklist || [];
+    const prog = C.checklistProgress(p);
+    const items = list.map(function (it, i) {
+      return '<div class="ck-item' + (it.done ? ' done' : '') + '">' +
+        '<label><input type="checkbox" data-action="checklist-toggle" data-index="' + i + '"' + (it.done ? ' checked' : '') + '><span>' + esc(it.item) + '</span></label>' +
+        '<button class="btn small ghost danger" data-action="checklist-del" data-index="' + i + '">删</button></div>';
+    }).join('');
+    return '<section class="panel"><div class="panel-head"><h3>拆解检查表</h3>' +
+      '<div class="ck-progress"><span>' + prog.done + ' / ' + prog.total + '</span><div class="ck-bar"><i style="width:' + prog.pct + '%"></i></div><b>' + prog.pct + '%</b></div></div>' +
+      '<div class="ck-list">' + (items || '<p class="muted small">还没有检查项，点「套用模板」或手动添加。</p>') + '</div>' +
+      '<div class="ck-add"><input id="ck-input" placeholder="新增检查项，例如：断开电源并验电"><button class="btn small" data-action="checklist-add">添加</button>' +
+      '<button class="btn small ghost" data-action="checklist-template">套用模板</button></div>' +
+      '</section>';
+  }
+
+  function functionModal(state, product, fn) {
+    const isNew = !fn;
+    const v = fn || { name: '', metric: '', target: '', principle: '', parts: [] };
+    const parts = product.components.filter(function (c) { return c.kind === 'part'; });
+    const partList = parts.map(function (c) {
+      const checked = (v.parts || []).indexOf(c.id) >= 0;
+      return '<label class="fn-check"><input type="checkbox" data-fn-part="' + esc(c.id) + '"' + (checked ? ' checked' : '') + '><span>' + esc(c.name) + '</span><em>' + esc(c.role) + '</em></label>';
+    }).join('');
+    return '<div class="modal-head"><h3>' + (isNew ? '新增功能' : '编辑功能') + '</h3><button class="icon-btn" data-action="close-modal">×</button></div>' +
+      '<form class="form" data-fn-id="' + (fn ? esc(fn.id) : '') + '">' +
+      '<div class="field-row"><label class="field"><span>功能名</span><input id="fn-name" value="' + esc(v.name) + '" placeholder="例如：行走与减震"></label>' +
+      '<label class="field"><span>指标</span><input id="fn-metric" value="' + esc(v.metric) + '" placeholder="例如：跑带速度"></label></div>' +
+      '<div class="field-row"><label class="field"><span>目标值</span><input id="fn-target" value="' + esc(v.target) + '" placeholder="例如：1–12 km/h"></label></div>' +
+      '<label class="field"><span>设计原理 / 取舍</span><textarea id="fn-principle" rows="2">' + esc(v.principle) + '</textarea></label>' +
+      '<div class="field"><span>实现部件</span><div class="fn-check-grid">' + partList + '</div></div>' +
+      '<div class="form-actions"><button type="button" class="btn" data-action="close-modal">取消</button>' +
+      '<button type="button" class="btn primary" data-action="fn-save">保存</button></div>' +
+      '</form>';
   }
 
   /* ============== 材料库 ============== */
@@ -898,6 +1033,8 @@
     materialDrawer: materialDrawer,
     productModal: productModal,
     partModal: partModal,
+    functionModal: functionModal,
+    procRowHTML: procRowHTML,
     materialOptions: materialOptions,
     scoreClass: scoreClass
   };

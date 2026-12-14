@@ -44,14 +44,27 @@ window.TD_SEED = {
         { id: 'wp-c3', label: '蓝牙 / 遥控（ANATEL）', type: 'note', roles: ['电子件', '外观件'], effect: { safety: 1 }, note: '蓝牙与遥控发射需 ANATEL 认证，外壳建议阻燃' },
         { id: 'wp-c4', label: '静音 ≤ 55dB', type: 'note', roles: ['功能件'], effect: { process: 1 }, note: '电机与传动需低噪选型，跑带与减震直接影响噪音' }
       ],
+      functions: [
+        { id: 'fn-wp-1', name: '行走与减震', metric: '跑带速度 / 减震', target: '1–12 km/h，脚感软', parts: ['wp-p5', 'wp-p6', 'wp-p7', 'wp-p8', 'wp-p9'], principle: '多楔带传动 + 弹性跑板与减震垫，牺牲一点刚度换脚感与静音' },
+        { id: 'fn-wp-2', name: '折叠收纳', metric: '折叠厚度', target: '≤ 13 cm', parts: ['wp-p2', 'wp-p3', 'wp-p8'], principle: '铰链 + 锁扣，折叠后靠墙收纳' },
+        { id: 'fn-wp-3', name: '驱动与安全', metric: '峰值马力 / 承重', target: '1.5 HP / 100 kg', parts: ['wp-p10', 'wp-p11', 'wp-p12', 'wp-p13'], principle: '有刷直流电机 + 过流保护，控制板做 EMC' },
+        { id: 'fn-wp-4', name: '人机交互', metric: '面板 / 遥控', target: '触控彩屏 + 蓝牙遥控', parts: ['wp-p17', 'wp-p18', 'wp-p19'], principle: 'PCBA 驱动屏与蓝牙，遥控器做低功耗' }
+      ],
+      checklist: [
+        { id: 'ck-wp-1', item: '断电并静置，确认跑带不带电', done: true },
+        { id: 'ck-wp-2', item: '准备内六角、十字批、撬棒、卡簧钳', done: false },
+        { id: 'ck-wp-3', item: '从低到高：先拆护罩再拆跑带', done: false },
+        { id: 'ck-wp-4', item: '拆前 / 拆后拍照，零件分袋编号', done: true },
+        { id: 'ck-wp-5', item: '复装后空载试跑 10 分钟', done: false }
+      ],
       components: [
         { id: 'wp-g1', parentId: '', kind: 'group', name: '机架系统', role: '', qty: 1, importance: 0, materialId: '', note: '承重与折叠结构' },
-        { id: 'wp-p1', parentId: 'wp-g1', kind: 'part', name: '主框架钢管', role: '结构件', qty: 1, importance: 5, materialId: 'steel-q235', requirement: { strength: 5, light: 3, cost: 4, weather: 3, feel: 2, process: 3, eco: 2, safety: 3 }, note: '承重核心，管壁厚与焊缝决定寿命' },
-        { id: 'wp-p2', parentId: 'wp-g1', kind: 'part', name: '折叠铰链', role: '结构件', qty: 2, importance: 4, materialId: 'steel-cr', requirement: { strength: 5, light: 3, cost: 3, weather: 3, feel: 2, process: 3, eco: 2, safety: 4 }, note: '折叠寿命与异响关键件' },
+        { id: 'wp-p1', parentId: 'wp-g1', kind: 'part', name: '主框架钢管', role: '结构件', layer: '总成', connection: '焊接', qty: 1, importance: 5, materialId: 'steel-q235', requirement: { strength: 5, light: 3, cost: 4, weather: 3, feel: 2, process: 3, eco: 2, safety: 3 }, note: '承重核心，管壁厚与焊缝决定寿命', process: [{ step: '下料', method: '激光切割' }, { step: '成型', method: '折弯' }, { step: '连接', method: '焊接' }, { step: '表面', method: '喷塑' }] },
+        { id: 'wp-p2', parentId: 'wp-g1', kind: 'part', name: '折叠铰链', role: '结构件', connection: '螺栓', qty: 2, importance: 4, materialId: 'steel-cr', requirement: { strength: 5, light: 3, cost: 3, weather: 3, feel: 2, process: 3, eco: 2, safety: 4 }, note: '折叠寿命与异响关键件' },
         { id: 'wp-p3', parentId: 'wp-g1', kind: 'part', name: '底座横梁', role: '结构件', qty: 2, importance: 4, materialId: 'steel-q235', requirement: { strength: 5, light: 3, cost: 4, weather: 3, feel: 2, process: 3, eco: 2, safety: 3 } },
         { id: 'wp-p4', parentId: 'wp-g1', kind: 'part', name: '橡胶脚垫', role: '软性件', families: ['橡胶/弹性体', '软性材料'], qty: 4, importance: 2, materialId: 'rubber-natural', requirement: { strength: 2, light: 4, cost: 4, weather: 4, feel: 2, process: 3, eco: 3, safety: 3 } },
         { id: 'wp-g2', parentId: '', kind: 'group', name: '行走系统', role: '', qty: 1, importance: 0, materialId: '', note: '跑带、跑板、滚筒与减震' },
-        { id: 'wp-p5', parentId: 'wp-g2', kind: 'part', name: '跑带', role: '功能件', families: ['橡胶/弹性体'], candidates: ['pvc', 'tpu', 'tpr', 'rubber-natural'], qty: 1, importance: 4, materialId: 'pvc', requirement: { strength: 3, light: 3, cost: 4, weather: 3, feel: 2, process: 4, eco: 2, safety: 3 }, note: '耐磨与防滑纹理，厚度 1.6-2.0mm' },
+        { id: 'wp-p5', parentId: 'wp-g2', kind: 'part', name: '跑带', role: '功能件', connection: '无', families: ['橡胶/弹性体'], candidates: ['pvc', 'tpu', 'tpr', 'rubber-natural'], qty: 1, importance: 4, materialId: 'pvc', requirement: { strength: 3, light: 3, cost: 4, weather: 3, feel: 2, process: 4, eco: 2, safety: 3 }, note: '耐磨与防滑纹理，厚度 1.6-2.0mm', process: [{ step: '下料', method: '裁切' }, { step: '成型', method: '挤出' }, { step: '连接', method: '缝制' }] },
         { id: 'wp-p6', parentId: 'wp-g2', kind: 'part', name: '跑板', role: '结构件', families: ['板材', '金属'], candidates: ['mdf', 'plywood', 'al-6063'], qty: 1, importance: 4, materialId: 'mdf', requirement: { strength: 3, light: 3, cost: 5, weather: 2, feel: 3, process: 4, eco: 2, safety: 2 }, note: '受潮变形是巴西雨季投诉点，需防潮处理' },
         { id: 'wp-p7', parentId: 'wp-g2', kind: 'part', name: '前后滚筒', role: '功能件', qty: 2, importance: 4, materialId: 'al-6063', requirement: { strength: 4, light: 4, cost: 3, weather: 3, feel: 3, process: 4, eco: 2, safety: 3 } },
         { id: 'wp-p8', parentId: 'wp-g2', kind: 'part', name: '滚筒轴承', role: '功能件', qty: 4, importance: 3, materialId: 'bearing-steel', requirement: { strength: 5, light: 3, cost: 3, weather: 4, feel: 2, process: 2, eco: 2, safety: 5 } },
@@ -60,7 +73,7 @@ window.TD_SEED = {
         { id: 'wp-p10', parentId: 'wp-g3', kind: 'part', name: '直流电机', role: '功能件', families: ['电子/磁材'], qty: 1, importance: 5, materialId: 'copper-motor', requirement: { strength: 4, light: 3, cost: 2, weather: 3, feel: 2, process: 3, eco: 3, safety: 4 }, note: '整机成本大头，电压需按巴西 127/220V 定制' },
         { id: 'wp-p11', parentId: 'wp-g3', kind: 'part', name: '电机罩', role: '外观件', qty: 1, importance: 2, materialId: 'abs', requirement: { strength: 2, light: 4, cost: 4, weather: 3, feel: 3, process: 5, eco: 2, safety: 3 } },
         { id: 'wp-p12', parentId: 'wp-g3', kind: 'part', name: '传动多楔带', role: '功能件', families: ['橡胶/弹性体'], qty: 1, importance: 4, materialId: 'rubber-natural', requirement: { strength: 4, light: 3, cost: 4, weather: 3, feel: 2, process: 3, eco: 3, safety: 3 } },
-        { id: 'wp-p13', parentId: 'wp-g3', kind: 'part', name: '控制器主板', role: '电子件', candidates: ['pcb'], qty: 1, importance: 5, materialId: 'pcb', requirement: { strength: 1, light: 5, cost: 2, weather: 3, feel: 2, process: 2, eco: 3, safety: 5 }, note: '过流/过热保护与 EMC 需按巴西要求测试' },
+        { id: 'wp-p13', parentId: 'wp-g3', kind: 'part', name: '控制器主板', role: '电子件', connection: '卡扣', candidates: ['pcb'], qty: 1, importance: 5, materialId: 'pcb', requirement: { strength: 1, light: 5, cost: 2, weather: 3, feel: 2, process: 2, eco: 3, safety: 5 }, note: '过流/过热保护与 EMC 需按巴西要求测试', process: [{ step: '装配', method: '预装' }, { step: '检验', method: '老化测试' }] },
         { id: 'wp-g4', parentId: '', kind: 'group', name: '操控系统', role: '', qty: 1, importance: 0, materialId: '', note: '扶手、面板、遥控与电源' },
         { id: 'wp-p14', parentId: 'wp-g4', kind: 'part', name: '扶手管', role: '结构件', families: ['金属'], qty: 1, importance: 3, materialId: 'steel-q235', requirement: { strength: 5, light: 3, cost: 4, weather: 3, feel: 3, process: 3, eco: 2, safety: 3 } },
         { id: 'wp-p15', parentId: 'wp-g4', kind: 'part', name: '扶手泡棉', role: '软性件', families: ['软性材料', '橡胶/弹性体'], qty: 2, importance: 2, materialId: 'foam-pu', requirement: { strength: 1, light: 5, cost: 4, weather: 3, feel: 4, process: 3, eco: 2, safety: 3 } },
