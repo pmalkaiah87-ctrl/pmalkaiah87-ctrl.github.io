@@ -45,12 +45,12 @@
 
 | 接口 | 作用 | 真实数据源 |
 | --- | --- | --- |
-| `POST /api/analyze` | 图片 → 品类/规格/部件候选 | 通义千问 VL（DashScope，`qwen-vl-max`） |
-| `POST /api/search` | 名称/图片 → 同款候选 | 1688 开放平台（`item_search`，可配） |
+| `POST /api/analyze` | 图片 → 品类/规格/部件候选 | 通义千问 VL（DashScope，本工作空间用 `qwen3-vl-plus`；可用模型以 `/v1/models` 为准） |
+| `POST /api/search` | 名称/图片 → 同款候选 | 1688 开放平台（`alibaba.product.search`，可配） |
 | `POST /api/detail` | offerId → 价格/参数/供应商 | 1688 开放平台（`alibaba.product.get`，可配） |
 
 - 本地跑：`node server/server.mjs`（默认 `MOCK=1`，`http://127.0.0.1:8787/api/health`）。
-- 配真实接口：设 `DASHSCOPE_API_KEY`、`ALIBABA_APP_KEY/SECRET`，并把 `MOCK=0`；细节见 `server/README.md`。
+- 配真实接口：把密钥填进 `server/.env`（模板 `.env.example`），运行 `node server/check.mjs` 验证两组密钥，再把 `MOCK=0` 重启；逐项步骤见 [server/KEY-SETUP.md](server/KEY-SETUP.md)。
 - 前端在 `#/autofill` 填「后端地址」即可切换 P1；后端未部署时走 P0 粘贴解析。
 
 > 注意：静态站不能直接抓 1688（CORS/登录/签名/图搜接口限制），P1 必须走后端；1688 图片搜索对**外部截图**可能返回无效 imageId，届时用「关键词搜索 + 人工选款」兜底。
