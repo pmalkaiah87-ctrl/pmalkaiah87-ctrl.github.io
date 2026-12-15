@@ -42,7 +42,7 @@
 
 **P0（零账号，已可用）**：粘贴 1688/电商页面文本 → 解析标题/价格/供应商/属性 → 套用同品类真实 BOM 模板（走步机/单车/铁架床/置物架）→ 每字段/每部件带置信度 → 全部确认后生成产品（进入产品页，可继续出方案与报告）。
 
-**粘贴链接抓取**：在「粘贴商品链接」里贴 1688 或任意商品页链接（需先填后端地址；本地 `http://127.0.0.1:8787` 或已部署的后端）→ 点「抓取链接」→ 自动抓标题、主图、价格、供应商、参数，回填产品名称/图片/粘贴框并生成草稿：
+**粘贴链接抓取**：在「粘贴商品链接」里贴 1688 或任意商品页链接（后端地址留空用默认公网后端，也可填本地 `http://127.0.0.1:8787`）→ 点「抓取链接」→ 自动抓标题、主图、价格、供应商、参数，回填产品名称/图片/粘贴框并生成草稿：
 - 1688 链接：有 1688 授权时走官方详情接口，否则（或失败时）抓页面 HTML 解析；页面若触发登录/验证会给出提示，可改用「粘贴页面文本」。
 - 其它电商页：解析 JSON-LD / OpenGraph / meta / dl / 表格里的标题、价格、品牌、图片与参数，图片自动转绝对地址。
 - 后端接口：`POST /api/link { url }`（MOCK 时返回示例数据；`server/link.mjs` 负责抓取与解析，默认拦截本机/内网地址）。
@@ -58,7 +58,7 @@
 
 - 本地跑：`node server/server.mjs`（默认 `MOCK=1`，`http://127.0.0.1:8787/api/health`）。
 - 配真实接口：把密钥填进 `server/.env`（模板 `.env.example`），运行 `node server/check.mjs` 验证两组密钥，再把 `MOCK=0` 重启；逐项步骤见 [server/KEY-SETUP.md](server/KEY-SETUP.md)。
-- 前端在 `#/autofill` 填「后端地址」即可切换 P1；后端未部署时走 P0 粘贴解析。
+- 前端在 `#/autofill` 填「后端地址」即可切换后端；留空默认用公网 Render 后端 `https://teardown-api-0q60.onrender.com`；后端不可用时走 P0 粘贴解析。
 
 > 注意：静态站不能直接抓 1688（CORS/登录/签名/图搜接口限制），P1 必须走后端；1688 图片搜索对**外部截图**可能返回无效 imageId，届时用「关键词搜索 + 人工选款」兜底。
 
@@ -222,6 +222,13 @@ node tests/browser.test.mjs
 - 更新方式：改完本地文件后运行 `deploy-pages.ps1`（会同步 `index.html`、`styles.css`、`js/`、`README.md` 并推送）；或在 `.pages-site` 目录里 `git add/commit/push`。
 - 想换域名：仓库 Settings → Pages → Custom domain 绑定自己的域名（免费，需要 DNS 加 CNAME 或 A 记录）。
 
+**自动补全后端（Render 免费实例，已部署）**：<https://teardown-api-0q60.onrender.com>（健康检查 `/api/health`）
+
+- 代码仓库：`pmalkaiah87-ctrl/teardown-api`（`server/` 副本 + `render.yaml` Blueprint）；在 Render 用 Blueprint 创建 web service `teardown-api`（Singapore / Node / 免费档），环境变量 `DASHSCOPE_API_KEY` 在 Render 控制台单独填，不写进仓库。
+- 前端自动补全的「后端地址」留空时默认用这个公网后端；填了本地 `http://127.0.0.1:8787` 则走本地。
+- 免费实例闲置会休眠，首次请求可能等 50s+；更新后端：把 `server/` 新文件同步到 teardown-api 仓库并 push，然后到 Render 服务页点 Manual Deploy / Blueprint → Manual Sync。
+- 本地跑：`cd product-teardown-tool && node server/server.mjs`（默认 MOCK=1；在 `server/.env` 配 `MOCK=0` 走真实接口）。
+
 **本机访问**：http://127.0.0.1:8765/（`python -m http.server 8765`）
 
 ```bash
@@ -241,7 +248,7 @@ python -m http.server 8765 --bind 0.0.0.0
 ## 已知边界
 
 - 识图补全默认走「粘贴解析 + 模板 BOM」；P1 的真实图搜/抓取需要后端、1688 开放平台账号与通义千问 Key，且受平台接口权限与频控约束。
-- 链接抓取需要先填后端地址（静态站本身不能跨域抓 1688）；1688 页面可能有登录/验证码/反爬导致抓取失败，此时用「粘贴页面文本」兜底；通用页面依赖站点输出 JSON-LD/OG/meta 参数，未输出的字段需人工补。
+- 链接抓取已内置默认公网后端（Render 免费实例，休眠后首次请求可能等 50s+）；1688 页面可能有登录/验证码/反爬导致抓取失败，此时用「粘贴页面文本」兜底；通用页面依赖站点输出 JSON-LD/OG/meta 参数，未输出的字段需人工补。
 - 模板 BOM 的字段与部件一律标低置信，必须人工确认；模型/模板结果不能直接作为生产依据。
 - 铁架床的 60 个配件来自实测 SKU 表；单件重量按整箱重量比例拆分估算（`weightKg`），价格带待补充——补价格后系统会自动算毛利率。
 - 所有材料分数是**定性** 1–5 分，用于配置取舍，不是物理验证；承重、耐磨等结论需按实物打样复核。

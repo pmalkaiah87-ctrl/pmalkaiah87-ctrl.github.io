@@ -1128,7 +1128,7 @@
       '<label class="field"><span>粘贴商品链接（支持 1688；需先填后端地址）</span><div class="inline-field"><input id="af-link" placeholder="https://detail.1688.com/offer/123456789.html" value="' + esc(a.link || '') + '"><button class="btn primary" data-action="af-link">抓取链接</button></div></label>' +
       '<label class="field"><span>产品名称</span><input id="af-name" placeholder="例如：家用折叠走步机" value="' + esc(a.name || '') + '"></label>' +
       '<div class="field-row"><label class="field"><span>品类</span><select id="af-sub"><option value="">自动识别</option>' + subOpts + '</select></label>' +
-      '<label class="field"><span>后端地址（P1，可留空）</span><input id="af-api" placeholder="https://你的后端.vercel.app" value="' + esc(a.apiBase || '') + '"></label></div>' +
+      '<label class="field"><span>后端地址（留空用默认公网后端）</span><input id="af-api" placeholder="默认 ' + esc(C.DEFAULT_API) + '" value="' + esc(a.apiBase || '') + '"></label></div>' +
       '<label class="field"><span>粘贴 1688 / 电商页面文本（可选；抓取链接后自动填入）</span><textarea id="af-paste" rows="4" placeholder="把 1688 商品页的标题、价格、供应商、属性表复制到这里">' + esc(a.pasted || '') + '</textarea></label>' +
       '<div class="form-actions"><button class="btn primary" data-action="af-parse">解析粘贴内容</button>' +
       '<button class="btn ghost" data-action="af-fetch">从后端检索（P1）</button></div>' +

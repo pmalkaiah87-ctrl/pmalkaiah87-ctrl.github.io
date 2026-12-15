@@ -46,6 +46,8 @@
   };
 
   const COST_TIER_LABEL = { 1: '低', 2: '中', 3: '高' };
+  /* 默认自动补全后端（Render 免费实例；留空即用它） */
+  const DEFAULT_API = 'https://teardown-api-0q60.onrender.com';
   const COST_POINTS = { 1: 25, 2: 55, 3: 85 };
   const WEIGHT_POINTS = { '轻': 33, '中': 66, '重': 100 };
   /* 材料成本 → 单台制造成本（加工 + 装配 + 物流损耗的粗略系数；可在报告里覆盖说明） */
@@ -970,6 +972,7 @@
   return {
     DIMS: DIMS,
     DIM_KEYS: DIM_KEYS,
+    DEFAULT_API: DEFAULT_API,
     SCENARIOS: SCENARIOS,
     TIERS: TIERS,
     ROLE_PROFILES: ROLE_PROFILES,

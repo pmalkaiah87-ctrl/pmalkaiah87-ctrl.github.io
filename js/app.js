@@ -678,7 +678,7 @@
 
   async function afFetch() {
     const a = afReadInputs();
-    const base = String(a.apiBase || S.getPref('apiBase', '')).replace(/\/+$/, '');
+    const base = String(a.apiBase || S.getPref('apiBase', '') || C.DEFAULT_API).replace(/\/+$/, '');
     if (!base) { toast('先填后端地址（P1），或用粘贴解析'); return; }
     try {
       const resp = await fetch(base + '/api/search', {
@@ -700,7 +700,7 @@
 
   async function afLink() {
     const a = afReadInputs();
-    const base = String(a.apiBase || S.getPref('apiBase', '')).replace(/\/+$/, '');
+    const base = String(a.apiBase || S.getPref('apiBase', '') || C.DEFAULT_API).replace(/\/+$/, '');
     const url = String(a.link || '').trim();
     if (!url) { toast('先粘贴商品链接'); return; }
     if (!base) { toast('抓取链接需要后端地址（本地 server/server.mjs 或已部署后端）'); return; }
