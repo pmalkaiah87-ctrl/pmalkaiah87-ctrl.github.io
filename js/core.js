@@ -729,6 +729,151 @@
     return rows;
   }
 
+  /* ---------- P1：功能模块 / 成本 roll-up / 竞品逐层对比 ---------- */
+  const MODULE_BUCKETS = [
+    { key: 'drive', label: '驱动与传动', kws: ['驱动', '传动', '动力', '电机', '马达', '电控', '飞轮', '皮带', '链条'] },
+    { key: 'motion', label: '运动与阻尼', kws: ['行走', '跑台', '减震', '缓冲', '阻力', '跑带', '跑板'] },
+    { key: 'control', label: '控制与人机', kws: ['操控', '控制', '电子', '人机', '显示', '仪表', '按键', '遥控', '传感', '外设', '交互'] },
+    { key: 'fold', label: '折叠与收纳', kws: ['折叠', '收纳', '锁扣', '铰链'] },
+    { key: 'frame', label: '骨架与承重', kws: ['机架', '车架', '框架', '机身', '管件', '床板', '层板', '网片', '骨架', '结构', '支撑', '底座', '脚管', '立柱', '横梁'] },
+    { key: 'comfort', label: '乘坐与软性件', kws: ['乘坐', '坐垫', '座椅', '扶手', '靠背', '泡棉', '软性'] },
+    { key: 'safety', label: '安全与保护', kws: ['安全', '刹车', '锁', '保护', '断电'] },
+    { key: 'hardware', label: '五金与紧固', kws: ['五金', '配件', '紧固', '螺丝', '螺栓'] },
+    { key: 'appearance', label: '表面与外观', kws: ['表面', '外观', '喷涂', '饰', '罩', '外壳'] },
+    { key: 'pack', label: '包装与物流', kws: ['包装', '耗材', '纸箱', '说明', '内衬', '物流'] }
+  ];
+
+  function moduleBucket(name) {
+    const s = String(name || '');
+    for (var i = 0; i < MODULE_BUCKETS.length; i += 1) {
+      var b = MODULE_BUCKETS[i];
+      for (var j = 0; j < b.kws.length; j += 1) {
+        if (s.indexOf(b.kws[j]) >= 0) return { key: b.key, label: b.label };
+      }
+    }
+    return { key: 'other', label: '其他' };
+  }
+
+  /* 产品模块 = 已建功能；没有就按分组生成。每个模块带部件、成本与结构/材料/工艺明细 */
+  function productModules(product, materials) {
+    if (!product) return [];
+    const matById = {};
+    (materials || []).forEach(function (m) { matById[m.id] = m; });
+    const partById = {};
+    (product.components || []).forEach(function (c) { partById[c.id] = c; });
+    let fns = (product.functions || []).slice();
+    let derived = false;
+    if (!fns.length) { fns = suggestFunctions(product); derived = true; }
+    return fns.map(function (fn, idx) {
+      const parts = (fn.parts || []).map(function (pid) {
+        const c = partById[pid];
+        if (!c || c.kind !== 'part') return null;
+        const m = matById[c.materialId];
+        return {
+          id: c.id, name: c.name, role: c.role,
+          layer: c.layer || (c.role === '包装' ? '包装' : '零件'),
+          connection: c.connection || '',
+          family: m ? m.family : '',
+          material: m ? m.name : '未绑定', materialId: m ? m.id : '',
+          cost: Math.round(partCost(product, c.id, materials)),
+          process: (c.process || []).map(function (s) { return s.step + (s.method ? '·' + s.method : ''); })
+        };
+      }).filter(Boolean);
+      const cost = parts.reduce(function (s, p) { return s + p.cost; }, 0);
+      const bucket = moduleBucket(fn.name);
+      return {
+        id: fn.id || ('derived-' + idx), name: fn.name || '模块', derived: derived,
+        metric: fn.metric || '', target: fn.target || '', principle: fn.principle || '',
+        bucket: bucket.key, bucketLabel: bucket.label,
+        parts: parts, cost: cost
+      };
+    });
+  }
+
+  /* 模块级成本 roll-up：各模块成本 + 占比 + 未归属部件 + 总成本 */
+  function moduleRollup(product, materials) {
+    const mods = productModules(product, materials);
+    const attributed = {};
+    const modules = mods.map(function (m) {
+      let cost = 0;
+      let count = 0;
+      m.parts.forEach(function (p) {
+        if (attributed[p.id]) return; // 同一部件被多个功能引用时只计一次成本
+        attributed[p.id] = true;
+        cost += p.cost;
+        count += 1;
+      });
+      return {
+        id: m.id, name: m.name, bucket: m.bucket, bucketLabel: m.bucketLabel,
+        cost: cost, parts: count, derived: m.derived
+      };
+    });
+    const parts = ((product && product.components) || []).filter(function (c) { return c.kind === 'part'; });
+    let unassigned = 0;
+    const unParts = [];
+    parts.forEach(function (c) {
+      if (attributed[c.id]) return;
+      const cost = Math.round(partCost(product, c.id, materials));
+      unassigned += cost;
+      unParts.push({ id: c.id, name: c.name, cost: cost });
+    });
+    const total = modules.reduce(function (s, m) { return s + m.cost; }, 0) + unassigned;
+    modules.forEach(function (m) { m.pct = total ? Math.round((m.cost / total) * 1000) / 10 : 0; });
+    modules.sort(function (a, b) { return b.cost - a.cost; });
+    return { total: total, modules: modules, unassigned: unassigned, unassignedParts: unParts };
+  }
+
+  /* 竞品同功能模块逐层对比：按规范模块桶对齐（驱动/控制/骨架/包装…），非规范模块用原名兜底 */
+  function vsProducts(products, materials) {
+    const list = (products || []).filter(Boolean);
+    const per = list.map(function (p) {
+      const mods = productModules(p, materials);
+      const total = ((p.components) || []).filter(function (c) { return c.kind === 'part'; })
+        .reduce(function (s, c) { return s + partCost(p, c.id, materials); }, 0);
+      return {
+        product: p, mods: mods, total: Math.round(total),
+        moduleCost: mods.reduce(function (s, m) { return s + m.cost; }, 0)
+      };
+    });
+    const order = MODULE_BUCKETS.map(function (b) { return b.key; }).concat(['other']);
+    const bucketMap = {};
+    per.forEach(function (entry) {
+      const seenParts = {};
+      entry.mods.forEach(function (m, idx) {
+        const key = m.bucket === 'other' ? ('other:' + m.name) : m.bucket;
+        if (!bucketMap[key]) {
+          bucketMap[key] = {
+            key: key,
+            label: m.bucket === 'other' ? ('其他 · ' + m.name) : m.bucketLabel,
+            order: m.bucket === 'other' ? 100 + idx : order.indexOf(m.bucket),
+            byProduct: {}
+          };
+        }
+        const fresh = m.parts.filter(function (p) {
+          if (seenParts[p.id]) return false;
+          seenParts[p.id] = true;
+          return true;
+        });
+        const addCost = fresh.reduce(function (s, p) { return s + p.cost; }, 0);
+        const cur = bucketMap[key].byProduct[entry.product.id];
+        if (cur) {
+          cur.mods.push(m); cur.cost += addCost; cur.parts = cur.parts.concat(fresh);
+        } else {
+          bucketMap[key].byProduct[entry.product.id] = { mods: [m], cost: addCost, parts: fresh.slice(), pct: 0 };
+        }
+      });
+    });
+    const buckets = Object.keys(bucketMap).map(function (k) { return bucketMap[k]; })
+      .sort(function (a, b) { return a.order - b.order; });
+    per.forEach(function (entry) {
+      buckets.forEach(function (b) {
+        const cell = b.byProduct[entry.product.id];
+        if (cell) cell.pct = entry.total ? Math.round((cell.cost / entry.total) * 1000) / 10 : 0;
+      });
+    });
+    return { products: per, buckets: buckets };
+  }
+
   /* CSV：逗号、引号、换行都转义 */
   function toCSV(rows) {
     return (rows || []).map(function (row) {
@@ -839,6 +984,11 @@
     functionCost: functionCost,
     checklistProgress: checklistProgress,
     suggestFunctions: suggestFunctions,
+    MODULE_BUCKETS: MODULE_BUCKETS,
+    moduleBucket: moduleBucket,
+    productModules: productModules,
+    moduleRollup: moduleRollup,
+    vsProducts: vsProducts,
     parsePriceBand: parsePriceBand,
     applyEconomics: applyEconomics,
     entryWeightKg: entryWeightKg,

@@ -134,7 +134,7 @@
     }).join('');
     return '<div class="crumbs"><a href="#/products">总览</a><span>/</span><span>' + esc(cat ? cat.name : catId) + '</span></div>' +
       '<div class="page-head"><div><h1>' + esc(cat ? cat.name : catId) + '</h1><p class="sub">共 ' + list.length + ' 款产品，点开看拆解与选配。</p></div>' +
-      '<div class="actions"><button class="btn primary" data-action="new-product">+ 新增产品</button></div></div>' +
+      '<div class="actions"><button class="btn primary" data-action="new-product">+ 新增产品</button><a class="btn" href="#/vs/' + catId + '">同品类逐层对比</a></div></div>' +
       (list.length ? '<section class="panel"><div class="prod-list">' + rows + '</div></section>' : '<div class="empty big"><p>这个品类下还没有产品。</p></div>');
   }
 
@@ -311,7 +311,8 @@
       (ui.prodView === 'function' ? functionPanel(state, ui, p) :
         ui.prodView === 'process' ? processPanel(state, ui, p) :
           ui.prodView === 'checklist' ? checklistPanel(state, ui, p) :
-            structurePanel(state, ui, p, tree));
+            ui.prodView === 'wizard' ? wizardPanel(state, ui, p) :
+              structurePanel(state, ui, p, tree));
   }
 
   function structurePanel(state, ui, p, tree) {
@@ -330,7 +331,8 @@
       { key: 'structure', label: '结构拆解' },
       { key: 'function', label: '功能拆解' },
       { key: 'process', label: '材料工艺' },
-      { key: 'checklist', label: '拆解检查表' }
+      { key: 'checklist', label: '拆解检查表' },
+      { key: 'wizard', label: '拆解向导' }
     ];
     return tabs.map(function (t) {
       return '<button class="view-tab' + (current === t.key ? ' on' : '') + '" data-action="prod-view" data-view="' + t.key + '">' + t.label + '</button>';
@@ -357,7 +359,17 @@
         '<button class="btn small ghost danger" data-action="fn-del" data-id="' + esc(fn.id) + '">删除</button></div>' +
         '</article>';
     }).join('');
-    return '<div class="fn-toolbar"><button class="btn small primary" data-action="fn-new">+ 新增功能</button>' +
+    const roll = C.moduleRollup(p, state.materials);
+    const rollBars = roll.modules.map(function (m) {
+      return '<div class="roll-row"><span class="roll-name">' + esc(m.name) + '</span>' +
+        '<div class="roll-bar"><i style="width:' + Math.min(100, m.pct) + '%"></i></div>' +
+        '<b>R$ ' + m.cost + '</b><em>' + m.pct + '%</em></div>';
+    }).join('') + (roll.unassigned ? '<div class="roll-row muted"><span class="roll-name">未归属部件（' + roll.unassignedParts.length + '）</span><div class="roll-bar"><i style="width:' + (roll.total ? Math.round(roll.unassigned / roll.total * 100) : 0) + '%"></i></div><b>R$ ' + roll.unassigned + '</b><em>' + (roll.total ? Math.round(roll.unassigned / roll.total * 1000) / 10 : 0) + '%</em></div>' : '');
+    const rollup = '<section class="panel rollup"><div class="panel-head"><h3>模块级成本 roll-up</h3>' +
+      '<span class="muted small">材料成本合计 <b>R$ ' + roll.total + '</b>' + (roll.modules.length && roll.modules[0].derived ? '（按分组估算，建议先建功能）' : '') + '</span></div>' +
+      (rollBars || '<p class="muted small">还没有模块可汇总。</p>') + '</section>';
+    return rollup +
+      '<div class="fn-toolbar"><button class="btn small primary" data-action="fn-new">+ 新增功能</button>' +
       '<button class="btn small ghost" data-action="fn-auto">从分组生成功能</button>' +
       '<span class="muted small">功能 = 指标 + 实现部件 + 设计原理；成本按当前绑定材料估算。</span></div>' +
       (cards ? '<div class="fn-grid">' + cards + '</div>' : '<div class="empty big"><p>还没有功能拆解。先「从分组生成功能」，再补指标与原理。</p></div>');
@@ -397,6 +409,147 @@
       '<div class="ck-add"><input id="ck-input" placeholder="新增检查项，例如：断开电源并验电"><button class="btn small" data-action="checklist-add">添加</button>' +
       '<button class="btn small ghost" data-action="checklist-template">套用模板</button></div>' +
       '</section>';
+  }
+
+  /* ============== 拆解向导（四步提问） ============== */
+  const WIZARD_STEPS = [
+    { key: 's1', title: '① 功能与指标', desc: '先问“它解决什么问题”：把整机拆成几个功能模块，给每个模块写清指标与目标值。',
+      questions: [
+        { id: 'problem', label: '这个产品替用户解决什么问题？目标用户与使用场景是什么？', ph: '例：小户型居家快走，公寓用户，日均 20–40 分钟' },
+        { id: 'metrics', label: '整机最关键的 2–3 个性能指标与目标值？', ph: '例：跑带速度 1–12 km/h、承重 100 kg、噪音 ≤ 55 dB' },
+        { id: 'modules', label: '整机可以拆成哪几个功能模块？各由哪些部件实现？', ph: '例：行走与减震 = 跑带 + 跑板 + 滚筒 + 减震垫' },
+        { id: 'tradeoff', label: '这些指标之间有什么互相打架的地方？', ph: '例：更轻↔更稳；更便宜↔更静音' }
+      ] },
+    { key: 's2', title: '② 结构与连接', desc: '再看“怎么组成”：结构层（系统 / 总成 / 零件 / 标准件 / 包装）、连接方式、承力路径。',
+      questions: [
+        { id: 'layers', label: '整机拆到哪一层？哪些算系统 / 总成 / 零件 / 标准件？', ph: '例：机架 = 总成；主框架钢管 = 零件；轴承 = 标准件' },
+        { id: 'connection', label: '主要连接方式是什么？哪些连接影响拆装与维修？', ph: '例：焊接为主，折叠铰链用螺栓；控制器用卡扣便于维修' },
+        { id: 'loadpath', label: '承力路径怎么走？关键承载件是哪些？', ph: '例：体重 → 跑板 → 底座横梁 → 机架 → 脚垫' },
+        { id: 'assembly', label: '拆装顺序与需要什么工具？', ph: '例：内六角 + 十字批 + 撬棒；先外罩后传动再机架' }
+      ] },
+    { key: 's3', title: '③ 材料与工艺', desc: '再看“用什么做”：关键件的选材理由、工艺链、表面处理、替代材料。',
+      questions: [
+        { id: 'material', label: '关键件分别用什么材料？为什么选它而不是替代材料？', ph: '例：主框架 Q235 钢管：承重够、成本低；缺点是重、需喷塑防锈' },
+        { id: 'process', label: '这些材料怎么加工成零件？工艺链是什么？', ph: '例：下料激光切割 → 折弯 → 焊接 → 喷塑 → 总装' },
+        { id: 'surface', label: '表面处理与防锈 / 环保 / 法规要求是什么？', ph: '例：喷塑耐盐雾；巴西 ANATEL / INMETRO 按 NCM 核实' },
+        { id: 'alternatives', label: '如果换材料（降本或提质），要改哪些工艺？', ph: '例：钢管换铝合金：减重但焊接改铆接，成本上升' }
+      ] },
+    { key: 's4', title: '④ 成本与取舍', desc: '最后算“值不值”：模块成本占比、成本大头、竞品差距、按档位的取舍。',
+      questions: [
+        { id: 'costhead', label: '成本最高的 2–3 个模块是什么？为什么贵？', ph: '例：驱动与安全 R$ 300，电机 + 控制板是核心成本' },
+        { id: 'margin', label: '哪些地方有降本空间？风险是什么？', ph: '例：入门档铝换钢降本，但重量与耐候变差' },
+        { id: 'gap', label: '和同品类竞品相比，成本 / 配置差在哪？', ph: '例：竞品跑带用 PVC，我们用 TPR；竞品少一个减震层' },
+        { id: 'tier', label: '入门 / 标准 / 旗舰三档分别要保什么、减什么？', ph: '例：保承重与电机；入门减外观与包装，旗舰升级减震与铝件' }
+      ] }
+  ];
+
+  function wizardStepData(p, key) {
+    const w = (p.wizard && p.wizard[key]) || {};
+    return { fields: w.fields || {}, done: !!w.done };
+  }
+
+  function wizardPanel(state, ui, p) {
+    const stepIdx = Math.min(WIZARD_STEPS.length - 1, Math.max(0, Number(ui.wizardStep) || 0));
+    const step = WIZARD_STEPS[stepIdx];
+    const sd = wizardStepData(p, step.key);
+    const doneCount = WIZARD_STEPS.filter(function (s) { return wizardStepData(p, s.key).done; }).length;
+    const tabs = WIZARD_STEPS.map(function (s, i) {
+      const done = wizardStepData(p, s.key).done;
+      return '<button class="wz-tab' + (i === stepIdx ? ' on' : '') + (done ? ' done' : '') + '" data-action="wizard-step" data-step="' + i + '">' + (done ? '✓ ' : '') + s.title + '</button>';
+    }).join('');
+    const qs = step.questions.map(function (q) {
+      return '<label class="field"><span>' + esc(q.label) + '</span>' +
+        '<textarea rows="3" data-wz="' + q.id + '" placeholder="' + esc(q.ph || '') + '">' + esc(sd.fields[q.id] || '') + '</textarea></label>';
+    }).join('');
+    const roll = C.moduleRollup(p, state.materials);
+    const parts = p.components.filter(function (c) { return c.kind === 'part'; });
+    let hint = '';
+    if (step.key === 's1') {
+      hint = '<div class="wz-hint"><b>当前数据</b><span>功能模块 ' + roll.modules.length + ' 个，材料成本 R$ ' + roll.total + '；成本 top：' + (roll.modules.slice(0, 2).map(function (m) { return esc(m.name) + ' R$ ' + m.cost; }).join(' / ') || '—') + '</span>' +
+        '<button class="btn small ghost" data-action="fn-auto">从分组生成功能骨架</button></div>';
+    } else if (step.key === 's2') {
+      const noLayer = parts.filter(function (c) { return !c.layer; }).length;
+      const noConn = parts.filter(function (c) { return !c.connection; }).length;
+      hint = '<div class="wz-hint"><b>当前数据</b><span>部件 ' + parts.length + ' 个；未填结构层 ' + noLayer + ' 个，未填连接方式 ' + noConn + ' 个（到「结构拆解」里补）。</span></div>';
+    } else if (step.key === 's3') {
+      const noProc = parts.filter(function (c) { return !(c.process && c.process.length); }).length;
+      const top = parts.map(function (c) { return { n: c.name, c: Math.round(C.partCost(p, c.id, state.materials)) }; })
+        .sort(function (a, b) { return b.c - a.c; }).slice(0, 3).map(function (x) { return esc(x.n) + ' R$ ' + x.c; }).join(' / ');
+      hint = '<div class="wz-hint"><b>当前数据</b><span>未录入工艺链部件 ' + noProc + ' / ' + parts.length + ' 个；材料成本最高的部件：' + (top || '—') + '</span></div>';
+    } else {
+      hint = '<div class="wz-hint"><b>当前数据</b><span>各模块成本：' + (roll.modules.map(function (m) { return esc(m.name) + ' R$ ' + m.cost + '（' + m.pct + '%）'; }).join(' / ') || '—') + (roll.unassigned ? '；未归属 R$ ' + roll.unassigned : '') + '</span>' +
+        '<a class="btn small ghost" href="#/vs/' + p.category + '">和同品类比一比 →</a></div>';
+    }
+    return '<section class="panel wizard">' +
+      '<div class="panel-head"><h3>拆解向导 · 四步提问</h3><div class="ck-progress"><span>' + doneCount + ' / ' + WIZARD_STEPS.length + '</span><div class="ck-bar"><i style="width:' + Math.round(doneCount / WIZARD_STEPS.length * 100) + '%"></i></div><b>' + Math.round(doneCount / WIZARD_STEPS.length * 100) + '%</b></div></div>' +
+      '<div class="wz-tabs">' + tabs + '</div>' +
+      '<p class="wz-desc">' + esc(step.desc) + '</p>' +
+      '<div class="wz-questions">' + qs + '</div>' + hint +
+      '<div class="wz-actions">' +
+      (stepIdx > 0 ? '<button class="btn ghost" data-action="wizard-step" data-step="' + (stepIdx - 1) + '">上一页</button>' : '') +
+      '<button class="btn primary" data-action="wizard-save-step" data-step="' + stepIdx + '">' + (stepIdx === WIZARD_STEPS.length - 1 ? '保存并完成向导' : '保存并进入下一步') + '</button>' +
+      (stepIdx < WIZARD_STEPS.length - 1 ? '<button class="btn ghost" data-action="wizard-step" data-step="' + (stepIdx + 1) + '">跳过 →</button>' : '') +
+      '</div></section>';
+  }
+
+  /* ============== 竞品同功能模块逐层对比 ============== */
+  function vsProductCell(cell, baseCost) {
+    if (!cell) return '<div class="vs-empty">无此模块</div>';
+    const delta = baseCost != null ? cell.cost - baseCost : null;
+    const seen = {};
+    const parts = cell.parts.filter(function (p) { if (seen[p.id]) return false; seen[p.id] = true; return true; });
+    const mats = {};
+    parts.forEach(function (p) { const k = p.material + (p.family ? '（' + p.family + '）' : ''); mats[k] = (mats[k] || 0) + 1; });
+    const proc = {};
+    parts.forEach(function (p) { (p.process || []).forEach(function (s) { proc[s] = (proc[s] || 0) + 1; }); });
+    const metrics = cell.mods.map(function (m) { return m.metric ? m.metric + (m.target ? ' → ' + m.target : '') : ''; }).filter(Boolean);
+    return '<div class="vs-cell">' +
+      '<div class="vs-cost"><b>R$ ' + cell.cost + '</b><em>占 ' + cell.pct + '%</em>' +
+      (delta != null && delta !== 0 ? '<span class="vs-delta ' + (delta > 0 ? 'up' : 'down') + '">' + (delta > 0 ? '+' : '') + 'R$ ' + delta + ' vs 基准</span>' : '') + '</div>' +
+      '<div class="vs-layer"><span class="vs-tag">功能层</span><p>' + (metrics.join(' / ') || '未填指标') + '</p></div>' +
+      '<div class="vs-layer"><span class="vs-tag">结构层</span><div class="vs-chips">' + parts.map(function (p) {
+        return '<span class="vs-chip">' + esc(p.name) + '<i>' + esc(p.layer) + (p.connection ? ' · ' + esc(p.connection) : '') + '</i></span>';
+      }).join('') + '</div></div>' +
+      '<div class="vs-layer"><span class="vs-tag">材料工艺</span><div class="vs-chips">' + Object.keys(mats).map(function (k) {
+        return '<span class="vs-chip">' + esc(k) + '<i>×' + mats[k] + '</i></span>';
+      }).join('') + '</div>' +
+      (Object.keys(proc).length ? '<div class="vs-chips vs-proc">' + Object.keys(proc).map(function (s) { return '<span class="vs-chip">' + esc(s) + '</span>'; }).join('') + '</div>' : '') +
+      '</div></div>';
+  }
+
+  function vsPage(state, ui, catId) {
+    const cats = (root.TD_SEED && root.TD_SEED.categories) || [];
+    const cat = cats.filter(function (c) { return c.id === catId; })[0];
+    const list = state.products.filter(function (p) { return p.category === catId; });
+    if (!list.length) return '<div class="empty big"><p>这个品类下还没有产品。</p><a class="btn primary" href="#/products">回总览</a></div>';
+    let picked = (ui.vsSelected || []).filter(function (id) { return list.some(function (p) { return p.id === id; }); });
+    if (picked.length < 2) picked = list.slice(0, 3).map(function (p) { return p.id; });
+    ui.vsSelected = picked;
+    const products = picked.map(function (id) { return list.filter(function (p) { return p.id === id; })[0]; });
+    const data = C.vsProducts(products, state.materials);
+    const chips = list.map(function (p) {
+      const on = picked.indexOf(p.id) >= 0;
+      return '<button class="chip filter' + (on ? ' on' : '') + '" data-action="vs-toggle" data-id="' + p.id + '">' + esc(p.name) + '</button>';
+    }).join('');
+    const summary = '<div class="vs-summary">' + data.products.map(function (e) {
+      return '<div class="vs-sum-card"><b>' + esc(e.product.name) + '</b><span>材料成本 R$ ' + e.total + ' · 模块 ' + e.mods.length + ' 个</span></div>';
+    }).join('') + '</div>';
+    const mods = data.buckets.map(function (b) {
+      const base = b.byProduct[products[0].id];
+      const cols = products.map(function (p) {
+        return '<div class="vs-col"><div class="vs-col-head"><b>' + esc(p.name) + '</b></div>' +
+          vsProductCell(b.byProduct[p.id], base ? base.cost : null) + '</div>';
+      }).join('');
+      return '<section class="panel vs-module"><div class="vs-module-head"><h3>' + esc(b.label) + '</h3>' +
+        '<span class="muted small">' + Object.keys(b.byProduct).length + ' / ' + products.length + ' 个产品有该模块</span></div>' +
+        '<div class="vs-grid" style="grid-template-columns:repeat(' + products.length + ',minmax(0,1fr))">' + cols + '</div></section>';
+    }).join('');
+    return '<div class="crumbs"><a href="#/products">总览</a><span>/</span><a href="#/category/' + catId + '">' + esc(cat ? cat.name : catId) + '</a><span>/</span><span>模块对比</span></div>' +
+      '<div class="page-head"><div><h1>竞品同功能模块逐层对比 · ' + esc(cat ? cat.name : catId) + '</h1>' +
+      '<p class="sub">同一品类最多选 3 个产品；模块按功能对齐，每个模块从功能层 → 结构层 → 材料工艺层逐层展开，成本按当前绑定材料估算。</p></div>' +
+      '<div class="actions"><a class="btn ghost" href="#/category/' + catId + '">回品类</a></div></div>' +
+      '<section class="panel"><h3>选择对比产品（2–3 个）</h3><div class="filter-bar vs-picker">' + chips + '</div></section>' +
+      summary + (mods || '<div class="empty big"><p>这些产品还没有可对比的模块。</p></div>');
   }
 
   function functionModal(state, product, fn) {
@@ -694,7 +847,7 @@
     return crumbs +
       '<div class="page-head"><div><h1>方案对比 · ' + esc(p.name) + '</h1>' +
       '<p class="sub">逐件看三档方案的选材与匹配分差异；橙色 = 与「' + esc(base.tierName) + '」不同。成本 = 材料单价 × 件重 × 数量，含 1.4 制造系数。</p></div>' +
-      '<div class="actions"><a class="btn" href="#/workshop/' + p.id + '">回工坊</a><a class="btn ghost" href="#/model/' + p.id + '">产品模型</a><a class="btn" href="#/report/' + p.id + '">看报告</a></div></div>' +
+      '<div class="actions"><a class="btn" href="#/workshop/' + p.id + '">回工坊</a><a class="btn ghost" href="#/vs/' + p.category + '">竞品模块对比</a><a class="btn ghost" href="#/model/' + p.id + '">产品模型</a><a class="btn" href="#/report/' + p.id + '">看报告</a></div></div>' +
       '<div class="panel compare-wrap"><table class="compare-table"><thead>' + head + '</thead><tbody>' + rows + totals + '</tbody></table></div>' + chBlock;
   }
 
@@ -1027,6 +1180,7 @@
     workshopPage: workshopPage,
     reportPage: reportPage,
     comparePage: comparePage,
+    vsPage: vsPage,
     channelsPage: channelsPage,
     importPage: importPage,
     modelPage: modelPage,

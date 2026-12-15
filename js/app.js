@@ -20,6 +20,8 @@
     sidebarOpen: {},
     selectedPart: null,
     prodView: 'structure',
+    wizardStep: 0,
+    vsSelected: null,
     expanded: {},
     matById: {},
     drawerMat: null,
@@ -78,6 +80,7 @@
     if (seg[0] === 'report' && seg[1]) return { name: 'report', id: seg[1] };
     if (seg[0] === 'compare' && seg[1]) return { name: 'compare', id: seg[1] };
     if (seg[0] === 'category' && seg[1]) return { name: 'category', id: seg[1] };
+    if (seg[0] === 'vs' && seg[1]) return { name: 'vs', id: seg[1] };
     if (seg[0] === 'model' && seg[1]) return { name: 'model', id: seg[1] };
     if (seg[0] === 'import') return { name: 'import' };
     if (seg[0] === 'autofill') return { name: 'autofill' };
@@ -101,6 +104,7 @@
     else if (route.name === 'compare') html = V.comparePage(state, ui, route.id);
     else if (route.name === 'model') html = V.modelPage(state, ui, route.id);
     else if (route.name === 'category') html = V.categoryPage(state, ui, route.id);
+    else if (route.name === 'vs') html = V.vsPage(state, ui, route.id);
     else if (route.name === 'channels') html = V.channelsPage(state, ui);
     else if (route.name === 'import') html = V.importPage(state, ui, ui.importPlan);
     else if (route.name === 'autofill') html = V.autofillPage(state, ui);
@@ -730,6 +734,37 @@
     render();
   }
 
+  /* ---------- P1：拆解向导 / 竞品对比 ---------- */
+  function saveWizardStep() {
+    const product = currentProduct();
+    if (!product) return;
+    const stepIdx = Math.min(3, Math.max(0, Number(ui.wizardStep) || 0));
+    const key = ['s1', 's2', 's3', 's4'][stepIdx];
+    const fields = {};
+    document.querySelectorAll('[data-wz]').forEach(function (ta) {
+      fields[ta.getAttribute('data-wz')] = ta.value.trim();
+    });
+    product.wizard = product.wizard || {};
+    product.wizard[key] = { fields: fields, done: true };
+    persist();
+    ui.wizardStep = Math.min(3, stepIdx + 1);
+    render();
+    toast(stepIdx === 3 ? '拆解向导已完成' : '已保存第 ' + (stepIdx + 1) + ' 步');
+  }
+
+  function toggleVs(id) {
+    let sel = (ui.vsSelected || []).slice();
+    if (sel.indexOf(id) >= 0) {
+      if (sel.length <= 2) { toast('至少保留 2 个产品'); return; }
+      sel = sel.filter(function (x) { return x !== id; });
+    } else {
+      sel.push(id);
+      if (sel.length > 3) sel.shift();
+    }
+    ui.vsSelected = sel;
+    render();
+  }
+
   /* ---------- 事件 ---------- */
   document.addEventListener('click', function (e) {
     const target = e.target;
@@ -756,6 +791,9 @@
       case 'mat-view': ui.matView = el.getAttribute('data-view'); render(); break;
       case 'model-tier': ui.modelTier = el.getAttribute('data-tier'); render(); break;
       case 'prod-view': ui.prodView = el.getAttribute('data-view'); render(); break;
+      case 'wizard-step': ui.wizardStep = Number(el.getAttribute('data-step')) || 0; render(); break;
+      case 'wizard-save-step': saveWizardStep(); break;
+      case 'vs-toggle': toggleVs(el.getAttribute('data-id')); break;
       case 'fn-new': openFunctionModal(null); break;
       case 'fn-edit': openFunctionModal(product ? (product.functions || []).filter(function (f) { return f.id === id; })[0] || null : null); break;
       case 'fn-save': saveFunction(); break;

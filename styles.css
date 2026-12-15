@@ -976,3 +976,57 @@ main#app { max-width: none; padding: 0; margin: 0; }
 .ck-progress b { color: var(--ink); }
 .ck-add { display: flex; gap: 8px; align-items: center; }
 .ck-add input { flex: 1; max-width: 420px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 13px; }
+
+/* ===== P1：模块 roll-up / 拆解向导 / 竞品逐层对比 ===== */
+.rollup { margin-bottom: 16px; }
+.roll-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 76px 54px; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px; }
+.roll-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roll-bar { height: 10px; background: #eef1f5; border-radius: 6px; overflow: hidden; }
+.roll-bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #ff8a4c, #ff6b35); }
+.roll-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.roll-row em { text-align: right; font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.roll-row.muted .roll-bar i { background: #9aa5b1; }
+
+.wizard { padding: 20px; }
+.wz-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.wz-tab { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.wz-tab.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.wz-tab.done { color: #15803d; border-color: #bbf7d0; background: #f0fdf4; }
+.wz-tab.done.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.wz-desc { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.wz-questions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.wz-questions .field textarea { min-height: 76px; resize: vertical; font-size: 13px; line-height: 1.55; }
+.wz-hint { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; background: #f7f8fa; border-radius: 10px; font-size: 12.5px; color: var(--muted); }
+.wz-hint b { color: var(--ink); }
+.wz-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+.vs-picker { gap: 8px; }
+.vs-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 12px 0; }
+.vs-sum-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.vs-sum-card span { color: var(--muted); }
+.vs-module { margin-bottom: 14px; padding: 18px; }
+.vs-module-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.vs-grid { display: grid; gap: 12px; }
+.vs-col { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fbfcfd; display: flex; flex-direction: column; gap: 8px; }
+.vs-col-head { font-size: 12.5px; color: var(--muted); padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.vs-cost { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.vs-cost b { font-size: 17px; }
+.vs-cost em { font-style: normal; font-size: 12px; color: var(--muted); }
+.vs-delta { font-size: 11.5px; padding: 1px 6px; border-radius: 6px; font-weight: 700; }
+.vs-delta.up { background: #fee2e2; color: #b91c1c; }
+.vs-delta.down { background: #dcfce7; color: #15803d; }
+.vs-layer { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 12.5px; }
+.vs-tag { font-size: 11px; font-weight: 700; color: var(--muted); background: #eef1f5; border-radius: 6px; padding: 2px 5px; text-align: center; }
+.vs-layer p { margin: 0; color: var(--ink); }
+.vs-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.vs-chip { display: inline-flex; gap: 5px; align-items: baseline; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px 7px; font-size: 11.5px; }
+.vs-chip i { font-style: normal; color: var(--muted); font-size: 10.5px; }
+.vs-proc { padding-left: 70px; margin-top: 2px; }
+.vs-empty { color: var(--muted); font-size: 12.5px; padding: 14px 0; text-align: center; }
+@media (max-width: 1100px) {
+  .vs-grid { grid-template-columns: 1fr !important; }
+  .wz-questions { grid-template-columns: 1fr; }
+}
+
+/* vs 工艺 chips 放在材料工艺列内，避免落进 62px 标签列 */
+.vs-layer .vs-proc { grid-column: 2; padding-left: 0; margin-top: 4px; }
