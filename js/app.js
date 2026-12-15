@@ -28,7 +28,7 @@
     modal: null,
     importPlan: null,
     importFileName: '',
-    auto: { name: '', sub: '', image: '', pasted: '', apiBase: '', market: null, draft: null },
+    auto: { name: '', sub: '', image: '', pasted: '', link: '', apiBase: '', market: null, draft: null },
     route: { name: 'products' },
     lastRouteKey: ''
   };
@@ -632,7 +632,7 @@
 
   /* ---------- 识图补全 ---------- */
   function afEnsure() {
-    if (!ui.auto) ui.auto = { name: '', sub: '', image: '', pasted: '', apiBase: '', market: null, draft: null };
+    if (!ui.auto) ui.auto = { name: '', sub: '', image: '', pasted: '', link: '', apiBase: '', market: null, draft: null };
     return ui.auto;
   }
 
@@ -646,6 +646,8 @@
     if (api) { a.apiBase = api.value.trim(); S.setPref('apiBase', a.apiBase); }
     const p = document.getElementById('af-paste');
     if (p) a.pasted = p.value;
+    const l = document.getElementById('af-link');
+    if (l) a.link = l.value.trim();
     return a;
   }
 
@@ -696,6 +698,33 @@
     }
   }
 
+  async function afLink() {
+    const a = afReadInputs();
+    const base = String(a.apiBase || S.getPref('apiBase', '')).replace(/\/+$/, '');
+    const url = String(a.link || '').trim();
+    if (!url) { toast('先粘贴商品链接'); return; }
+    if (!base) { toast('抓取链接需要后端地址（本地 server/server.mjs 或已部署后端）'); return; }
+    toast('正在抓取链接…');
+    try {
+      const resp = await fetch(base + '/api/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url })
+      });
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + resp.status));
+      a.link = data.url || url;
+      a.name = String(data.title || a.name || '').trim().slice(0, 80);
+      if (data.image) a.image = data.image;
+      a.sub = '';
+      a.pasted = window.TD_AUTOFILL.formatLinkText(data);
+      afBuildFromMarket(window.TD_AUTOFILL.linkToMarket(data));
+      toast('已抓取链接（' + (data.platform === '1688' ? '1688' : '网页') + '）：' + String(data.title || '').slice(0, 18) + '…');
+    } catch (e) {
+      toast('抓取链接失败：' + e.message);
+    }
+  }
+
   function afPart(id) {
     const d = afEnsure().draft;
     if (!d) return null;
@@ -730,7 +759,7 @@
 
   function afReset() {
     const base = afEnsure().apiBase;
-    ui.auto = { name: '', sub: '', image: '', pasted: '', apiBase: base, market: null, draft: null };
+    ui.auto = { name: '', sub: '', image: '', pasted: '', link: '', apiBase: base, market: null, draft: null };
     render();
   }
 
@@ -876,6 +905,7 @@
         break;
       case 'import-commit': commitImport(); break;
       case 'af-parse': afParse(); break;
+      case 'af-link': afLink(); break;
       case 'af-fetch': afFetch(); break;
       case 'af-confirm-all': afConfirmAll(); break;
       case 'af-save': afSave(); break;

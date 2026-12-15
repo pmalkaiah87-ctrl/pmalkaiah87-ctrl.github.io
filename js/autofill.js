@@ -240,6 +240,36 @@
     return draft;
   }
 
+  /* 链接抓取结果 → 可粘贴文本（回填到文本框，便于用户修改后重新解析） */
+  function formatLinkText(info) {
+    const i = info || {};
+    const lines = [];
+    if (i.title) lines.push(String(i.title));
+    if (i.price != null) lines.push('价格: ' + i.price + ' ' + (i.currency || 'CNY'));
+    if (i.supplier) lines.push('供应商: ' + i.supplier);
+    const params = i.params || {};
+    Object.keys(params).forEach(function (k) { if (params[k] != null && params[k] !== '') lines.push(k + ': ' + params[k]); });
+    if (i.url) lines.push('链接: ' + i.url);
+    return lines.join('\n').slice(0, 4000);
+  }
+
+  /* 链接抓取结果 → buildDraft 的 market 入参 */
+  function linkToMarket(info) {
+    const i = info || {};
+    return {
+      provider: i.platform === '1688' ? '1688-link' : 'link',
+      url: i.url || '',
+      offerId: i.offerId || '',
+      title: i.title || '',
+      price: i.price == null ? null : i.price,
+      priceText: i.price == null ? '' : String(i.price),
+      currency: i.currency || 'CNY',
+      supplier: i.supplier || '',
+      attrs: i.params || {},
+      imageUrl: i.image || ''
+    };
+  }
+
   root.TD_AUTOFILL = {
     TEMPLATE_MAP: TEMPLATE_MAP,
     guessCategory: guessCategory,
@@ -249,6 +279,8 @@
     makeFields: makeFields,
     applyFields: applyFields,
     toProduct: toProduct,
-    requirementFor: requirementFor
+    requirementFor: requirementFor,
+    formatLinkText: formatLinkText,
+    linkToMarket: linkToMarket
   };
 })(typeof window !== 'undefined' ? window : globalThis);
