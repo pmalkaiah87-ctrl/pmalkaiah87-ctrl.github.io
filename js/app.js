@@ -651,18 +651,47 @@
     return a;
   }
 
-  function afBuildFromMarket(market) {
+  function afRenderDraft(ai) {
     const a = afEnsure();
-    const draft = window.TD_AUTOFILL.buildDraft(state, {
+    const draft = window.TD_AUTOFILL.buildDraftFromAI(state, {
       name: a.name,
       subCategory: a.sub,
       image: a.image,
-      market: market || {}
+      market: a.market || {},
+      ai: ai || {}
     });
     draft.fields = window.TD_AUTOFILL.makeFields(draft);
-    a.market = market || null;
     a.draft = draft;
     render();
+  }
+
+  async function afRunAnalyze() {
+    const a = afReadInputs();
+    const base = String(a.apiBase || S.getPref('apiBase', '') || C.DEFAULT_API).replace(/\/+$/, '');
+    if (!base) { toast('先填后端地址（默认公网后端已预置）'); return; }
+    const img = a.image || (a.market && a.market.imageUrl) || '';
+    if (!img && !a.name && !a.pasted) { toast('先上传产品图片（或至少填写名称/粘贴页面文本）'); return; }
+    toast('通义千问 VL 正在识图拆解…');
+    try {
+      const pasted = a.pasted ? window.TD_AUTOFILL.parsePastedText(a.pasted) : {};
+      const params = Object.assign({}, pasted.attrs || {}, (a.market && a.market.attrs) || {});
+      const resp = await fetch(base + '/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: a.name || (a.market && a.market.title) || '',
+          title: (a.market && a.market.title) || pasted.title || '',
+          image: img,
+          params: params
+        })
+      });
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok || data.error) throw new Error(data.error || ('HTTP ' + resp.status));
+      afRenderDraft(data);
+      toast((data.mock ? '已用示例拆解生成草稿（后端 MOCK=1）' : '已识图拆解并生成草稿') + '：' + ((data.parts || []).length) + ' 个部件，请逐项确认');
+    } catch (e) {
+      toast('识图拆解失败：' + e.message);
+    }
   }
 
   function afParse() {
@@ -671,15 +700,17 @@
     try {
       const parsed = window.TD_AUTOFILL.parsePastedText(a.pasted);
       parsed.provider = 'paste';
-      afBuildFromMarket(parsed);
-      toast('已解析并生成草稿，请逐项确认');
+      if (!a.name && parsed.title) a.name = parsed.title.slice(0, 80);
+      a.market = parsed;
+      render();
+      afRunAnalyze();
     } catch (e) { toast('解析失败：' + e.message); }
   }
 
   async function afFetch() {
     const a = afReadInputs();
     const base = String(a.apiBase || S.getPref('apiBase', '') || C.DEFAULT_API).replace(/\/+$/, '');
-    if (!base) { toast('先填后端地址（P1），或用粘贴解析'); return; }
+    if (!base) { toast('先填后端地址'); return; }
     try {
       const resp = await fetch(base + '/api/search', {
         method: 'POST',
@@ -691,8 +722,12 @@
       const first = (data.candidates || [])[0];
       if (!first) { toast('后端没有返回候选商品'); return; }
       first.provider = data.provider || '1688';
-      afBuildFromMarket(first);
-      toast('已取回候选并生成草稿');
+      a.market = first;
+      if (first.title && !a.name) a.name = String(first.title).slice(0, 80);
+      if (first.image && !a.image) a.image = first.image;
+      a.pasted = window.TD_AUTOFILL.formatLinkText(first);
+      render();
+      await afRunAnalyze();
     } catch (e) {
       toast('后端请求失败：' + e.message);
     }
@@ -718,8 +753,10 @@
       if (data.image) a.image = data.image;
       a.sub = '';
       a.pasted = window.TD_AUTOFILL.formatLinkText(data);
-      afBuildFromMarket(window.TD_AUTOFILL.linkToMarket(data));
-      toast('已抓取链接（' + (data.platform === '1688' ? '1688' : '网页') + '）：' + String(data.title || '').slice(0, 18) + '…');
+      a.market = window.TD_AUTOFILL.linkToMarket(data);
+      render();
+      await afRunAnalyze();
+      toast('已抓取链接并识图拆解（' + (data.platform === '1688' ? '1688' : '网页') + '）：' + String(data.title || '').slice(0, 18) + '…');
     } catch (e) {
       toast('抓取链接失败：' + e.message);
     }
@@ -904,6 +941,7 @@
         render();
         break;
       case 'import-commit': commitImport(); break;
+      case 'af-analyze': afRunAnalyze(); break;
       case 'af-parse': afParse(); break;
       case 'af-link': afLink(); break;
       case 'af-fetch': afFetch(); break;

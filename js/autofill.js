@@ -1,17 +1,13 @@
-/* 拆解台 · 识图补全引擎（纯函数，浏览器 / Node 双用） */
+/* 拆解台 · 识图补全引擎（纯函数，浏览器 / Node 双用）
+ * 部件来自通义千问 VL 对产品图片的真实拆解（/api/analyze），不再使用模板 BOM 克隆。
+ */
 (function (root) {
   'use strict';
 
-  /* 品类 → 模板产品（用现有真实 BOM 当模板，保证材料与结构一致） */
-  const TEMPLATE_MAP = {
-    '走步机': 'wp-01',
-    '跑步机': 'wp-01',
-    '动感单车': 'sb-01',
-    '单车': 'sb-01',
-    '铁架床': 'bed-2401',
-    '床架': 'bed-2401',
-    '置物架': 'ts-0125001'
-  };
+  const SUB_CATEGORIES = ['走步机', '动感单车', '铁架床', '置物架', '其他'];
+  const ROLES = ['结构件', '功能件', '外观件', '软性件', '表面处理', '电子件', '紧固件', '包装'];
+  const LAYERS = ['系统', '总成', '零件', '标准件', '包装'];
+  const CONF = ['high', 'medium', 'low'];
 
   const CATEGORY_RULES = [
     { re: /走步机|跑步机|treadmill/i, sub: '走步机', cat: 'fitness', catName: '健身器材' },
@@ -19,8 +15,6 @@
     { re: /铁架床|床架|床\b|bed/i, sub: '铁架床', cat: 'furniture', catName: '家居家具' },
     { re: /置物架|货架|收纳架|shelf/i, sub: '置物架', cat: 'furniture', catName: '家居家具' }
   ];
-
-  function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
   function core() { return root.TDCore || null; }
 
@@ -31,15 +25,7 @@
         return { subCategory: CATEGORY_RULES[i].sub, category: CATEGORY_RULES[i].cat, categoryName: CATEGORY_RULES[i].catName, guessed: true };
       }
     }
-    return { subCategory: '', category: 'fitness', categoryName: '健身器材', guessed: false };
-  }
-
-  function templateIdFor(subCategory, products) {
-    const id = TEMPLATE_MAP[subCategory];
-    if (id && (products || []).some(function (p) { return p.id === id; })) return id;
-    const found = (products || []).filter(function (p) { return p.subCategory === subCategory; })[0];
-    if (found) return found.id;
-    return ((products || [])[0] || {}).id || '';
+    return { subCategory: '', category: 'other', categoryName: '其他', guessed: false };
   }
 
   /* 从 1688/电商页面粘贴的文本或 HTML 里抽字段 */
@@ -89,78 +75,132 @@
     return req;
   }
 
-  /* 生成草稿：模板 BOM + 规格 + 来源 + 置信度 */
-  function buildDraft(state, input) {
-    const market = input.market || {};
-    const products = (state && state.products) || [];
-    const name = String(input.name || market.title || '').trim() || '未命名产品';
-    const cat = guessCategory(name + ' ' + (market.title || ''));
-    const subCategory = input.subCategory || cat.subCategory || '';
-    const tplId = templateIdFor(subCategory, products);
-    const tpl = products.filter(function (p) { return p.id === tplId; })[0] || products[0];
-    if (!tpl) throw new Error('没有可用的模板产品');
+  function normalizeRole(role) {
+    const r = String(role || '').trim();
+    if (ROLES.indexOf(r) >= 0) return r;
+    const t = String(role || '');
+    if (/包装|纸箱|说明|标签|内衬/.test(t)) return '包装';
+    if (/螺|栓|卡扣|铆|销|紧固/.test(t)) return '紧固件';
+    if (/电子|电机|主板|控制|屏|传感|电路|遥控|电源/.test(t)) return '电子件';
+    if (/表面|涂层|喷漆|电镀|抛光/.test(t)) return '表面处理';
+    if (/软|垫|海绵|泡棉|皮革|布|绒/.test(t)) return '软性件';
+    if (/外观|壳|罩|盖|饰/.test(t)) return '外观件';
+    if (/框|架|管|梁|柱|板|杆|轴|轮|链|飞轮|铰链/.test(t)) return '结构件';
+    return '结构件';
+  }
 
-    const stamp = Date.now().toString(36);
+  /* AI 材质建议 → 材料库匹配（复用导入模块的匹配逻辑） */
+  function matchMaterialClient(text, materials) {
+    const t = String(text || '').trim();
+    if (!t) return { material: null, confidence: 'none', reason: '无材质建议' };
+    if (root.TDImport && typeof root.TDImport.matchMaterial === 'function') {
+      return root.TDImport.matchMaterial(t, materials || []);
+    }
+    const needle = t.toLowerCase().replace(/\s+/g, '');
+    const list = materials || [];
+    let hit = list.find(function (m) { return String(m.name || '').toLowerCase().replace(/\s+/g, '') === needle; });
+    if (!hit) hit = list.find(function (m) { return String(m.name || '').toLowerCase().replace(/\s+/g, '').indexOf(needle) >= 0 || needle.indexOf(String(m.name || '').toLowerCase().replace(/\s+/g, '')) >= 0; });
+    if (hit) return { material: hit, confidence: 'medium', reason: '名称包含匹配' };
+    return { material: null, confidence: 'none', reason: '未找到可匹配材料' };
+  }
+
+  function validConf(c) { return CONF.indexOf(c) >= 0 ? c : 'low'; }
+  function intIn(v, lo, hi, dft) { const n = parseInt(v, 10); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dft; }
+
+  /* 通义千问 VL 识图结果 → 草稿（无模板；部件来自 AI；材料匹配到材料库） */
+  function buildDraftFromAI(state, input) {
+    const ai = input.ai || {};
+    const market = input.market || {};
+    const materials = (state && state.materials) || [];
+    const name = String(input.name || market.title || ai.title || '').trim() || '未命名产品';
+    const guessed = guessCategory(name + ' ' + (market.title || '') + ' ' + (ai.subCategory || ''));
+    const category = ai.category === 'fitness' || ai.category === 'furniture' ? ai.category : (guessed.guessed ? guessed.category : 'other');
+    const categoryName = category === 'fitness' ? '健身器材' : category === 'furniture' ? '家居家具' : (ai.categoryName || '其他');
+    const subCategory = input.subCategory || ai.subCategory || guessed.subCategory || '其他';
+
+    const stamp = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     const specs = [];
-    Object.keys(tpl.specs || {}).forEach(function (k) {
-      specs.push({ key: k, value: String(tpl.specs[k]), confidence: 'low', source: 'template' });
+    const specKeys = {};
+    (Array.isArray(ai.specs) ? ai.specs : []).forEach(function (s) {
+      if (!s || !s.key) return;
+      const k = String(s.key).trim();
+      if (!k || specKeys[k]) return;
+      specKeys[k] = true;
+      specs.push({ key: k, value: String(s.value == null ? '' : s.value), confidence: validConf(s.confidence), source: 'ai', evidence: String(s.evidence || '') });
     });
     Object.keys(market.attrs || {}).forEach(function (k) {
       const hit = specs.filter(function (s) { return s.key === k; })[0];
       if (hit) { hit.value = String(market.attrs[k]); hit.confidence = 'high'; hit.source = 'market'; }
-      else specs.push({ key: k, value: String(market.attrs[k]), confidence: 'high', source: 'market' });
-    });
-
-    const idMap = {};
-    const components = [];
-    (tpl.components || []).forEach(function (c, i) {
-      if (c.kind === 'group') {
-        const nid = 'af-g-' + stamp + '-' + i;
-        idMap[c.id] = nid;
-        components.push({ id: nid, parentId: '', kind: 'group', name: c.name, role: '', qty: 1, importance: 0, materialId: '', note: c.note || '', source: 'template', confidence: 'low' });
-      } else {
-        components.push({
-          id: 'af-p-' + stamp + '-' + i,
-          parentId: '',
-          kind: 'part',
-          name: c.name,
-          role: c.role,
-          qty: c.qty || 1,
-          importance: c.importance || 3,
-          materialId: c.materialId,
-          requirement: c.requirement ? clone(c.requirement) : requirementFor(c.role),
-          weightKg: c.weightKg,
-          note: c.note || '',
-          source: 'template',
-          confidence: 'low',
-          confirmed: false
-        });
-      }
-    });
-    (tpl.components || []).forEach(function (c) { if (c.kind === 'group') { /* 分组 id 已在上面登记 */ } });
-    components.forEach(function (c) {
-      if (c.kind === 'part') {
-        const src = tpl.components.filter(function (t) { return t.name === c.name && t.kind === 'part'; })[0];
-        if (src && idMap[src.parentId]) c.parentId = idMap[src.parentId];
-      }
+      else { specKeys[k] = true; specs.push({ key: k, value: String(market.attrs[k]), confidence: 'high', source: 'market' }); }
     });
 
     const warnings = [];
+    (Array.isArray(ai.warnings) ? ai.warnings : []).forEach(function (w) { if (w) warnings.push(String(w)); });
+    if (!input.image && !market.imageUrl) warnings.push('未提供产品图片：本次拆解没有视觉依据，部件来自名称/文本推断，请补图后重新拆解或人工核对');
     if (!market.title) warnings.push('没有抓到商品标题，名称使用了你输入的内容');
     if (market.price == null) warnings.push('没有抓到价格，价格带需要你手动补');
     if (!market.supplier) warnings.push('没有抓到供应商');
-    if (!subCategory) warnings.push('品类未识别，已按健身器材处理，请手动确认');
+
+    const partsIn = (Array.isArray(ai.parts) ? ai.parts : []).filter(function (p) { return p && String(p.name || '').trim(); });
+    const groups = {};
+    const groupList = [];
+    const components = [];
+    let gi = 0;
+    partsIn.forEach(function (p, idx) {
+      const mod = String(p.module || '部件清单').trim() || '部件清单';
+      if (!groups[mod]) {
+        const gid = 'af-g-' + stamp + '-' + gi;
+        gi += 1;
+        groups[mod] = gid;
+        groupList.push(mod);
+        components.push({ id: gid, parentId: '', kind: 'group', name: mod, role: '', qty: 1, importance: 0, materialId: '', note: '', source: 'ai', confidence: 'medium' });
+      }
+      const role = normalizeRole(p.role);
+      const mh = String(p.materialHint || p.material || '').trim();
+      const matched = matchMaterialClient(mh, materials);
+      const conn = String(p.connection || '').trim();
+      const proc = Array.isArray(p.process) ? p.process.map(function (x) { return String(x).trim(); }).filter(Boolean) : [];
+      components.push({
+        id: 'af-p-' + stamp + '-' + idx,
+        parentId: groups[mod],
+        kind: 'part',
+        name: String(p.name).trim(),
+        module: mod,
+        layer: LAYERS.indexOf(p.layer) >= 0 ? p.layer : '零件',
+        role: role,
+        qty: intIn(p.qty, 1, 999, 1),
+        importance: intIn(p.importance, 1, 5, 3),
+        materialId: matched.material ? matched.material.id : '',
+        materialHint: mh,
+        materialClass: String(p.materialClass || ''),
+        materialMatch: matched.material ? matched.confidence : 'none',
+        materialMatchReason: matched.reason || '',
+        connection: conn,
+        process: proc,
+        evidence: String(p.evidence || ''),
+        source: p.source || 'ai',
+        confidence: validConf(p.confidence),
+        requirement: requirementFor(role),
+        weightKg: '',
+        note: String(p.note || ''),
+        confirmed: false
+      });
+    });
+
+    if (!partsIn.length) warnings.push('通义千问 VL 没有返回部件：请补充清晰的整机/部件图片与产品名称后重试，或保存后在结构分解里手动添加');
 
     return {
       state: 'draft',
       name: name,
-      category: cat.category,
-      categoryName: cat.categoryName,
-      subCategory: subCategory || '走步机',
+      category: category,
+      categoryName: categoryName,
+      subCategory: subCategory,
       specs: specs,
       components: components,
-      templateId: tplId,
-      templateName: tpl.name,
+      modules: groupList,
+      aiModel: ai.provider || ai.model || 'dashscope',
+      aiMock: Boolean(ai.mock),
+      image: input.image || market.imageUrl || '',
       market: {
         provider: market.provider || 'manual',
         url: market.url || '',
@@ -171,21 +211,20 @@
         supplier: market.supplier || '',
         imageUrl: market.imageUrl || ''
       },
-      image: input.image || market.imageUrl || '',
       warnings: warnings,
       fieldsConfirmed: false
     };
   }
 
   function toProduct(draft, stamp) {
-    const s = stamp || Date.now().toString(36);
+    const s = stamp || (Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36));
     const specMap = {};
     (draft.specs || []).forEach(function (s2) { specMap[s2.key] = s2.value; });
     const notes = [];
     if (draft.market && draft.market.supplier) notes.push({ label: '供应商', value: draft.market.supplier });
     if (draft.market && draft.market.price != null) notes.push({ label: '1688 报价', value: draft.market.currency + ' ' + draft.market.price });
     if (draft.market && draft.market.url) notes.push({ label: '来源', value: draft.market.url });
-    notes.push({ label: '生成方式', value: '识图补全 · 模板 ' + draft.templateName });
+    notes.push({ label: '生成方式', value: '通义千问 VL 识图拆解' + (draft.aiModel ? '（' + draft.aiModel + '）' : '') + (draft.aiMock ? ' · 示例数据' : '') });
     return {
       id: 'pr-af-' + s,
       name: draft.name,
@@ -196,7 +235,7 @@
       market: '巴西',
       priceBand: draft.priceBand || '',
       launchYear: 2026,
-      positioning: '识图补全生成，待核对',
+      positioning: '识图拆解生成，待核对',
       targetUser: '',
       competitors: [],
       specs: specMap,
@@ -208,7 +247,7 @@
       fieldMeta: {
         name: 'high',
         specs: (draft.specs || []).reduce(function (m, x) { m[x.key] = x.confidence; return m; }, {}),
-        components: 'template'
+        components: 'ai'
       }
     };
   }
@@ -217,8 +256,8 @@
   function makeFields(draft) {
     const fields = [
       { key: 'name', label: '产品名称', value: draft.name, confidence: 'high', source: 'input', confirmed: false },
-      { key: 'priceBand', label: '价格带（BRL，可后补）', value: '', confidence: 'low', source: 'manual', confirmed: false },
-      { key: 'supplier', label: '供应商', value: draft.market.supplier || '', confidence: draft.market.supplier ? 'high' : 'low', source: draft.market.supplier ? 'market' : 'manual', confirmed: false }
+      { key: 'priceBand', label: '价格带（BRL，可后补）', value: draft.priceBand || '', confidence: 'low', source: 'manual', confirmed: false },
+      { key: 'supplier', label: '供应商', value: (draft.market && draft.market.supplier) || '', confidence: draft.market && draft.market.supplier ? 'high' : 'low', source: draft.market && draft.market.supplier ? 'market' : 'manual', confirmed: false }
     ];
     (draft.specs || []).forEach(function (s) {
       fields.push({ key: 'spec:' + s.key, label: s.key, value: s.value, confidence: s.confidence, source: s.source, confirmed: false });
@@ -253,7 +292,7 @@
     return lines.join('\n').slice(0, 4000);
   }
 
-  /* 链接抓取结果 → buildDraft 的 market 入参 */
+  /* 链接抓取结果 → market 入参 */
   function linkToMarket(info) {
     const i = info || {};
     return {
@@ -271,11 +310,13 @@
   }
 
   root.TD_AUTOFILL = {
-    TEMPLATE_MAP: TEMPLATE_MAP,
+    SUB_CATEGORIES: SUB_CATEGORIES,
+    ROLES: ROLES,
     guessCategory: guessCategory,
-    templateIdFor: templateIdFor,
     parsePastedText: parsePastedText,
-    buildDraft: buildDraft,
+    normalizeRole: normalizeRole,
+    matchMaterial: matchMaterialClient,
+    buildDraftFromAI: buildDraftFromAI,
     makeFields: makeFields,
     applyFields: applyFields,
     toProduct: toProduct,

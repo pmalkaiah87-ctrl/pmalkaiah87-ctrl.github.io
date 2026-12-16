@@ -1111,12 +1111,12 @@
   function autofillPage(state, ui) {
     const a = ui.auto || {};
     const draft = a.draft || null;
-    const subOpts = Object.keys(window.TD_AUTOFILL ? window.TD_AUTOFILL.TEMPLATE_MAP : {}).map(function (k) {
+    const subOpts = (window.TD_AUTOFILL ? window.TD_AUTOFILL.SUB_CATEGORIES : ['走步机', '动感单车', '铁架床', '置物架', '其他']).map(function (k) {
       return '<option value="' + esc(k) + '"' + (a.sub === k ? ' selected' : '') + '>' + esc(k) + '</option>';
     }).join('');
     const head = '<div class="crumbs"><a href="#/products">总览</a><span>/</span><span>自动补全</span></div>' +
       '<div class="page-head"><div><h1>自动补全</h1>' +
-      '<p class="sub">图片 + 名称 → 模板 BOM + 来源与置信度；低置信字段必须逐项确认后才落库。后端未部署时可用「粘贴 1688 页面」离线解析。</p></div>' +
+      '<p class="sub">图片 + 名称 → 通义千问 VL 识图拆解（/api/analyze）：部件、层级、材料建议与依据都来自模型识别；逐项确认后才落库。</p></div>' +
       '<div class="actions">' + (draft ? '<button class="btn ghost" data-action="af-reset">重新开始</button>' : '') + '</div></div>';
 
     const inputPanel = '<section class="panel af-panel">' +
@@ -1129,9 +1129,10 @@
       '<label class="field"><span>产品名称</span><input id="af-name" placeholder="例如：家用折叠走步机" value="' + esc(a.name || '') + '"></label>' +
       '<div class="field-row"><label class="field"><span>品类</span><select id="af-sub"><option value="">自动识别</option>' + subOpts + '</select></label>' +
       '<label class="field"><span>后端地址（留空用默认公网后端）</span><input id="af-api" placeholder="默认 ' + esc(C.DEFAULT_API) + '" value="' + esc(a.apiBase || '') + '"></label></div>' +
-      '<label class="field"><span>粘贴 1688 / 电商页面文本（可选；抓取链接后自动填入）</span><textarea id="af-paste" rows="4" placeholder="把 1688 商品页的标题、价格、供应商、属性表复制到这里">' + esc(a.pasted || '') + '</textarea></label>' +
-      '<div class="form-actions"><button class="btn primary" data-action="af-parse">解析粘贴内容</button>' +
-      '<button class="btn ghost" data-action="af-fetch">从后端检索（P1）</button></div>' +
+      '<label class="field"><span>粘贴 1688 / 电商页面文本（可选；作为模型参考，抓取链接后自动填入）</span><textarea id="af-paste" rows="4" placeholder="把 1688 商品页的标题、价格、供应商、属性表复制到这里">' + esc(a.pasted || '') + '</textarea></label>' +
+      '<div class="form-actions"><button class="btn primary" data-action="af-analyze">AI 识图拆解（通义千问 VL）</button>' +
+      '<button class="btn ghost" data-action="af-fetch">从后端检索（P1）</button>' +
+      '<span class="muted small">上传图片后点「AI 识图拆解」；没有图片时只能凭名称/文本推断，会给出警告。</span></div>' +
       '</div></div></section>';
 
     let draftPanel = '';
@@ -1146,22 +1147,30 @@
           '<td><input type="checkbox" data-action="af-field" data-key="' + esc(f.key) + '"' + (f.confirmed ? ' checked' : '') + '></td></tr>';
       }).join('');
       const partRows = (draft.components || []).filter(function (c) { return c.kind === 'part'; }).map(function (c) {
-        return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.role) + '</td><td>' + (c.qty || 1) + '</td>' +
-          '<td><select class="mini-input" data-action="af-part-material" data-id="' + c.id + '">' + materialOptions(state.materials, c.materialId) + '</select></td>' +
+        const hint = c.materialHint ? '<div class="muted small">AI 建议：' + esc(c.materialHint) + '（' + esc(c.materialMatch === 'none' ? '未匹配到材料库' : (c.materialMatch || '')) + '）</div>' : '';
+        const extra = [c.connection ? '连接：' + c.connection : '', (c.process || []).length ? '工艺：' + c.process.join(' / ') : ''].filter(Boolean).join(' · ');
+        return '<tr><td><b>' + esc(c.name) + '</b></td>' +
+          '<td>' + esc(c.module || '') + '<span class="muted small"> · ' + esc(c.layer || '零件') + ' · ×' + (c.qty || 1) + '</span></td>' +
+          '<td>' + esc(c.role) + '</td>' +
+          '<td><select class="mini-input" data-action="af-part-material" data-id="' + c.id + '">' + materialOptions(state.materials, c.materialId) + '</select>' + hint + '</td>' +
+          '<td><span class="small">' + esc(c.evidence || '—') + '</span>' + (extra ? '<div class="muted small">' + esc(extra) + '</div>' : '') + '</td>' +
           '<td>' + confChip(c.confidence) + '</td>' +
           '<td><input type="checkbox" data-action="af-part-confirm" data-id="' + c.id + '"' + (c.confirmed ? ' checked' : '') + '></td></tr>';
       }).join('');
       const warn = (draft.warnings || []).length ? '<ul class="risk-list">' + draft.warnings.map(function (w) { return '<li class="risk">' + esc(w) + '</li>'; }).join('') + '</ul>' : '';
       const m = draft.market || {};
-      const src = '<p class="muted small">模板：' + esc(draft.templateName) + ' · 来源：' + esc(m.provider || 'manual') +
+      const src = '<p class="muted small">模型：' + esc(draft.aiModel || 'dashscope') + (draft.aiMock ? '（示例数据）' : '') +
+        ' · 来源：' + esc(m.provider || 'manual') +
         (m.price != null ? ' · 报价：' + esc(m.currency) + ' ' + esc(String(m.price)) : '') +
-        (m.supplier ? ' · 供应商：' + esc(m.supplier) : '') + '</p>';
+        (m.supplier ? ' · 供应商：' + esc(m.supplier) : '') +
+        ' · 部件：' + (draft.components || []).filter(function (c) { return c.kind === 'part'; }).length + ' 个' +
+        ((draft.modules || []).length ? ' / 模块：' + esc((draft.modules || []).join('、')) : '') + '</p>';
 
       draftPanel = '<section class="panel af-panel">' +
         '<h3>2 · 校对与确认</h3>' + src + warn +
         '<div class="af-grid-2">' +
         '<div><h4>字段</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>字段</th><th>值</th><th>置信度</th><th>确认</th></tr></thead><tbody>' + fieldRows + '</tbody></table></div></div>' +
-        '<div><h4>BOM（模板）</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>部件</th><th>角色</th><th>数量</th><th>材料</th><th>置信度</th><th>确认</th></tr></thead><tbody>' + partRows + '</tbody></table></div></div>' +
+        '<div><h4>BOM（AI 识图拆解）</h4><div class="table-wrap"><table class="data-table"><thead><tr><th>部件</th><th>模块 / 层 / 数量</th><th>角色</th><th>材料（AI 建议）</th><th>依据</th><th>置信度</th><th>确认</th></tr></thead><tbody>' + partRows + '</tbody></table></div></div>' +
         '</div>' +
         '<div class="form-actions"><button class="btn" data-action="af-confirm-all">全部确认</button>' +
         '<button class="btn primary" data-action="af-save"' + (allOk ? '' : ' disabled') + '>生成产品</button>' +
