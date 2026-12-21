@@ -4,8 +4,16 @@
 
 当前内置 14 款巴西市场产品：**WP-200 走步机**、**SB-500 动感单车**（示例 BOM），**6 款铁架床 2401 / 2402 / 2403 / 2501 / 2502 / 2503**（单人 / 双人，BOM 来自实测 SKU 表），以及真实 SKU 的 **平板走步机 SP1025101（127V）/ SP1025102（220V）**、**动感单车 SP1025001**、**竹节置物架 TS0125001**、**葫芦孔置物架 TS0225001（木板）/ TS0325001（铁板）**（BOM 来自配件 SKU 表，包装尺寸与整箱重量来自实测/目录册）。
 
+## 仓库与在线地址
+
+- 源码仓库（本仓库）：<https://github.com/pmalkaiah87-ctrl/product-teardown-tool>
+- 在线站点（GitHub Pages）：<https://pmalkaiah87-ctrl.github.io/>
+- 自动补全后端（Render）：<https://teardown-api-0q60.onrender.com>
+- 后端仓库：<https://github.com/pmalkaiah87-ctrl/teardown-api>
+
 ## 快速开始
 
+0. 获取源码：`git clone https://github.com/pmalkaiah87-ctrl/product-teardown-tool.git`，然后进入 `product-teardown-tool` 目录。
 1. 双击 `index.html`，用 Chrome / Edge 打开（无需服务器、无需联网、无需安装）。
 2. 或者访问本机已启动的服务：**http://127.0.0.1:8765/**（系统可用 `python -m http.server 8765` 重新启动，见「部署与访问」）。
 3. 数据自动存在浏览器本地（`localStorage`）；换电脑或清缓存前，用右上角「导出 JSON」备份。
@@ -254,19 +262,19 @@ product-teardown-tool/
 │  ├─ build-material-standards.mjs      校验源数据并生成 js/data.standards.js
 │  └─ build-product-diagrams.mjs        校验拆解图并生成 diagrams/<产品id>.svg 与 manifest.json
 ├─ tests/
-│  ├─ core.test.mjs        算法与导入单测（node --test，29 项）
+│  ├─ core.test.mjs        算法与导入单测（node --test，30 项）
 │  ├─ standards.test.mjs   牌号数据校验与生成一致性测试（9 项）
 │  ├─ link.test.mjs        链接抓取与解析单测（5 项）
 │  ├─ server.test.mjs      后端接口测试（2 项）
 │  ├─ diagram.test.mjs     拆解图数据/静态产物测试（5 项）
-│  └─ browser.test.mjs     Chrome headless 冒烟测试（109 项真实点击）
+│  └─ browser.test.mjs     Chrome headless 冒烟测试（118 项真实点击）
 └─ shots/                  截图（README 用）
 ```
 
 ## 测试
 
 ```bash
-# 算法与导入单测：29 项（评分、三档、硬约束、材料族、成本毛利、平台费率分档、人民币汇总、到仓成本兜底、实时汇率、成本区间、功能/工艺/检查表、模块 roll-up、竞品模块对比、CSV/XLSX 解析与匹配、识图补全、报告）
+# 算法与导入单测：30 项（评分、替换前后对比、三档、硬约束、材料族、成本毛利、平台费率分档、人民币汇总、到仓成本兜底、实时汇率、成本区间、功能/工艺/检查表、模块 roll-up、竞品模块对比、CSV/XLSX 解析与匹配、识图补全、报告）
 node --test tests/core.test.mjs
 
 # 材料牌号数据：9 项（源数据校验、生成物一致性、材料 id 挂载、标准链接、金属/塑料/压铸合金映射、50 材料全覆盖与新增提醒）
@@ -281,13 +289,40 @@ node --test tests/link.test.mjs
 # 拆解图：5 项（全产品覆盖、分层/标注、数据变更同步、静态 SVG 与 manifest、导出）
 node --test tests/diagram.test.mjs
 
-# 浏览器冒烟：113 项（渲染、侧边栏布局与收起、品类页、点选、改材料、生成方案、方案对比、BOM 导入、材料图鉴、产品模型、图片、渠道毛利、平台费率分档、到仓成本兜底与币种、实时汇率面板、识图补全（通义千问 VL 拆解桩）、链接抓取、拆解图（按配件结构卡/分层/标注/切换模块/点击看牌号）、结构/功能/工艺/检查表/向导六视角、模块 roll-up、竞品逐层对比、PP/ABS/PA6/PC-ABS/PVC/TPU/刨花板/MDF/电机铜线/瓦楞纸箱/干电池牌号抽屉、localStorage 持久化）
+# 浏览器冒烟：118 项（渲染、侧边栏布局与收起、品类页、点选、改材料与替换对比（前后优缺点/匹配分/8 维差异）、生成方案、方案对比、BOM 导入、材料图鉴、产品模型、图片、渠道毛利、平台费率分档、到仓成本兜底与币种、实时汇率面板、识图补全（通义千问 VL 拆解桩）、链接抓取、拆解图（按配件结构卡/分层/标注/切换模块/点击看牌号）、结构/功能/工艺/检查表/向导六视角、模块 roll-up、竞品逐层对比、PP/ABS/PA6/PC-ABS/PVC/TPU/刨花板/MDF/电机铜线/瓦楞纸箱/干电池牌号抽屉、localStorage 持久化）
 node tests/browser.test.mjs
 ```
 
 浏览器冒烟测试需要本机 Chrome；可用 `CHROME_PATH` 环境变量指定路径。它会在临时 profile 中启动 headless Chrome，不污染日常浏览器数据。
 
 ## 部署与访问
+
+**源码仓库（本仓库）**：<https://github.com/pmalkaiah87-ctrl/product-teardown-tool>（`main` 分支；`.gitignore` 已排除 `server/.env`、`shots/` 等本地文件）
+
+**从源码更新并发布到 GitHub Pages**：
+
+```powershell
+# 1) 源码仓库与 Pages 仓库保持为同级目录
+git clone https://github.com/pmalkaiah87-ctrl/product-teardown-tool.git
+git clone https://github.com/pmalkaiah87-ctrl/pmalkaiah87-ctrl.github.io.git ..\.pages-site
+
+# 2) 配置 Windows 用户环境变量 GITHUB_PERSONAL_ACCESS_TOKEN（需要 repo 权限）
+#    在需要真实识图/链接抓取时，复制 server\.env.example 为 server\.env 并填入密钥
+
+# 3) 本地修改并验证后，先推送源码到本仓库
+cd product-teardown-tool
+git add -A
+git commit -m "描述本次改动"
+git push origin main
+
+# 4) 重建拆解图并把站点文件同步到 Pages 仓库（会自动 commit + push）
+powershell -ExecutionPolicy Bypass -File deploy-pages.ps1
+```
+
+- `deploy-pages.ps1` 会先运行 `tools/build-product-diagrams.mjs` 重建 `diagrams/`，再同步 `index.html`、`styles.css`、`js/`、`img/`、`icon/`、`diagrams/`、`README.md` 到同级 `.pages-site` 并推送；GitHub Pages 通常 1–2 分钟后重新构建完成。
+- `deploy-pages.ps1` 依赖同级 `.pages-site` 已有 Pages 仓库历史；首次使用请先按上面的 `git clone` 命令克隆，不要在缺少 `.pages-site` 时让它直接连接已有远端（会产生不相关历史）。
+- 也可以跳过脚本，在 `.pages-site` 中手工同步 `index.html`、`styles.css`、`js/`、`img/`、`icon/`、`diagrams/`、`README.md` 后 `git add/commit/push`。
+- 自动补全后端（Render）的更新见下方说明；后端源码仓库为 `pmalkaiah87-ctrl/teardown-api`。
 
 **公网（已部署）**：<https://pmalkaiah87-ctrl.github.io/>
 
@@ -317,6 +352,37 @@ python -m http.server 8765 --bind 0.0.0.0
 ```
 
 > 页面是纯静态的，数据存在访客自己的浏览器里；多人协作请各自导出 JSON 合并，或后续接后端。
+
+## 版本说明与部署记录
+
+版本号格式为 `v主版本.次版本.修订号`。**后续每次应用改动完成后，都需要先推送源码到本仓库，再按下方约定同步发布到 GitHub Pages，并更新本节的版本说明与部署记录。**
+
+### 当前版本
+
+**v1.1.0（2026-12-21）**
+
+- 新增材料替换前后对比：在部件抽屉切换「材料」或点击「替代材料」时，实时并排展示替换前后的材料名称、成本档、重量感、各自优点与风险、匹配分变化、8 维能力差异、提升/变弱项及综合结论；点击「保存」后生效。
+- 核心新增 `compareMaterials(requirement, fromMaterial, toMaterial, mult)` 纯函数，统一输出替换前后匹配分与逐维差值。
+
+**v1.0.0（2026-12-21）**
+
+- 初始源码仓库版本，内置 14 款产品、50 种材料，以及牌号与力学性能数据（20 项标准、59 个牌号/物性卡，覆盖 50 种材料）。
+- 包含拆解工作台各界面、选配工坊与方案对比、产品模型、渠道毛利、BOM 导入、拆解报告、AI 自动补全与链接抓取。
+- 拆解图按 BOM 自动生成交互式 SVG：默认按配件逐个展开（系统层 / 部件层 / 材料层），支持切换按功能模块、点击部件查看材料牌号与力学性能、下载 SVG；14 款种子产品另有静态 `diagrams/<产品id>.svg` 与 `diagrams/manifest.json`。
+- 材料牌号数据源为 `tools/materials/standards.source.json`，构建期生成静态 `js/data.standards.js`；部署脚本上线前自动重建拆解图。
+
+### 发布约定
+
+1. 修改完成后运行相关测试（见「测试与构建」），确认工作区仅包含本次改动。
+2. 在「版本说明」追加本次版本条目，并在「部署记录」登记源码提交与页面部署提交。
+3. 提交并推送源码仓库 `main`：`git push origin main`。
+4. 运行 `powershell -ExecutionPolicy Bypass -File deploy-pages.ps1` 同步发布到 GitHub Pages，等待 1–2 分钟后验证线上效果。
+
+### 部署记录
+
+| 日期 | 版本 | 源码提交 | Pages 提交 | 内容与验证 |
+| --- | --- | --- | --- | --- |
+| 2026-12-21 | v1.0.0 | `a27db9b`（初始提交）；`6417eaa`（仓库地址与部署说明） | `02b5610` | 拆解图上线：14 张静态 SVG + 配件维度交互拆解图、材料牌号与力学性能抽屉、按功能模块切换；线上无头 Chrome 12/12 通过，`diagrams/wp-01.svg` 返回 200 且含 24 张配件卡 |
 
 ## 已知边界
 
