@@ -241,6 +241,7 @@
       specs: specMap,
       marketNotes: notes,
       constraints: [],
+      functions: [],
       components: draft.components,
       image: draft.image || '',
       source: draft.market,

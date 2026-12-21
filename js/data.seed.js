@@ -127,6 +127,15 @@ window.TD_SEED = {
         { id: 'sb-c3', label: '电子表电池供电', type: 'note', roles: ['电子件'], effect: { safety: 1 }, note: '电池仓与纽扣电池安全需符合当地要求' },
         { id: 'sb-c4', label: '座椅/把手可调', type: 'note', roles: ['结构件'], effect: { process: 1 }, note: '调节范围影响管材长度、包装尺寸与装配公差' }
       ],
+      functions: [
+        { id: 'fn-sb-01-1', name: '车架系统', metric: '承载能力 / 结构刚度', target: '', parts: ['sb-p1', 'sb-p2', 'sb-p3', 'sb-p4', 'sb-p5'], principle: '由 5 个部件组成（主车架、前后底管、座管 / 把手管 等）；主材 Q235 冷轧钢管、镀锌钢管。机架、管件与支撑件构成主要载荷路径，优先保证强度与稳定性' },
+        { id: 'fn-sb-01-2', name: '传动系统', metric: '输出功率 / 传动效率', target: '', parts: ['sb-p6', 'sb-p7', 'sb-p8', 'sb-p9'], principle: '由 4 个部件组成（飞轮、传动皮带、曲柄 等）；主材 灰铸铁 HT200、天然橡胶。动力经电机与传动件传递到执行端，重点关注效率、噪音与过载保护' },
+        { id: 'fn-sb-01-3', name: '阻力系统', metric: '行程 / 速度 / 减震与阻力效果', target: '', parts: ['sb-p10', 'sb-p11', 'sb-p12'], principle: '由 3 个部件组成（磁控组件、阻力毛毡、阻力旋钮）；主材 铝合金 6061、羊毛毡。由运动副与缓冲/阻尼件组成运动链，在顺畅、静音与支撑感之间取舍' },
+        { id: 'fn-sb-01-4', name: '乘坐系统', metric: '接触舒适度 / 调节范围', target: '', parts: ['sb-p13', 'sb-p14', 'sb-p15', 'sb-p16'], principle: '由 4 个部件组成（坐垫面层、坐垫填充、坐垫底板 等）；主材 PU 人造革、PU 泡棉。软垫、靠背等接触件贴合人体，在包裹感与支撑性之间取舍' },
+        { id: 'fn-sb-01-5', name: '电子系统', metric: '操作响应 / 交互便利性', target: '', parts: ['sb-p17', 'sb-p18', 'sb-p19'], principle: '由 3 个部件组成（电子表外壳、显示屏、霍尔传感器）；主材 ABS、亚克力 PMMA。控制板、显示与按键/遥控构成人机闭环，关注响应速度与误操作防护' },
+        { id: 'fn-sb-01-6', name: '表面处理', metric: '表面耐候 / 外观一致性', target: '', parts: ['sb-p20'], principle: '由 1 个部件组成（车架喷塑层）；主材 环氧聚酯粉末涂层。通过喷涂、饰罩等外观件统一质感与耐候，同时控制成本' },
+        { id: 'fn-sb-01-7', name: '包装', metric: '包装防护 / 包装体积', target: '', parts: ['sb-p21', 'sb-p22', 'sb-p23', 'sb-p24'], principle: '由 4 个部件组成（整机纸箱、EPE 内衬、五金包 等）；主材 瓦楞纸箱、EPE 珍珠棉。纸箱、内衬与说明书完成运输防护与交付说明，兼顾体积与成本' },
+      ],
       components: [
         { id: 'sb-g1', parentId: '', kind: 'group', name: '车架系统', role: '', qty: 1, importance: 0, materialId: '', note: '承重与调节结构' },
         { id: 'sb-p1', parentId: 'sb-g1', kind: 'part', name: '主车架', role: '结构件', qty: 1, importance: 5, materialId: 'steel-q235', requirement: { strength: 5, light: 3, cost: 4, weather: 3, feel: 3, process: 3, eco: 2, safety: 4 } },

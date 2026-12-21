@@ -682,20 +682,88 @@
     return { done: done, total: list.length, pct: list.length ? Math.round((done / list.length) * 100) : 0 };
   }
 
-  /* 从分组一键生成功能骨架 */
-  function suggestFunctions(product) {
-    const groups = ((product && product.components) || []).filter(function (c) { return c.kind === 'group'; });
+  /* ---------- 功能模型：显式 product.functions 与分组派生模块共用同一套补全规则 ---------- */
+  /* 取部件对象；无效 id 直接忽略 */
+  function functionParts(product, ids) {
+    const byId = {};
+    ((product && product.components) || []).forEach(function (c) {
+      if (c && c.kind === 'part') byId[c.id] = c;
+    });
+    return (ids || []).map(function (id) { return byId[id]; }).filter(Boolean);
+  }
+
+  /* 由部件组成 / 材料 / 连接 / 结构层汇总出可读的原理提示，再拼上桶级原理 */
+  function deriveFunctionPrinciple(product, partIds, bucket, materials) {
+    const parts = functionParts(product, partIds);
+    const matById = {};
+    const matSource = materials || (typeof globalThis !== 'undefined' && globalThis.TD_MATERIALS) || [];
+    matSource.forEach(function (m) { if (m) matById[m.id] = m; });
+    const names = [];
+    const mats = [];
+    const conns = [];
+    const layers = [];
+    parts.forEach(function (c) {
+      if (c.name && names.indexOf(c.name) < 0) names.push(c.name);
+      const m = matById[c.materialId];
+      const mn = m ? (m.name || c.materialId) : '';
+      if (mn && mats.indexOf(mn) < 0) mats.push(mn);
+      if (c.connection && conns.indexOf(c.connection) < 0) conns.push(c.connection);
+      if (c.layer && layers.indexOf(c.layer) < 0) layers.push(c.layer);
+    });
+    const facts = [];
+    if (parts.length) {
+      facts.push('由 ' + parts.length + ' 个部件组成' + (names.length
+        ? '（' + names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '') + '）'
+        : ''));
+    }
+    if (mats.length) facts.push('主材 ' + mats.slice(0, 2).join('、'));
+    if (conns.length) facts.push('连接 ' + conns.join(' / '));
+    if (layers.length) facts.push('结构层 ' + layers.join(' / '));
+    const b = bucket || moduleBucket('');
+    return (facts.length ? facts.join('；') + '。' : '') + (b.principle || '');
+  }
+
+  /* 补全单个功能：字段统一为 id/name/metric/target/principle/parts，缺省内容自动补 */
+  function normalizeFunction(product, fn, index, materials) {
+    const f = fn || {};
+    const name = f.name == null ? '' : String(f.name);
+    const bucket = moduleBucket(name);
+    const ids = Array.isArray(f.parts) ? f.parts.filter(function (id) { return typeof id === 'string' && id; }) : [];
+    const metric = f.metric == null ? '' : String(f.metric);
+    const target = f.target == null ? '' : String(f.target);
+    const principle = f.principle == null ? '' : String(f.principle);
+    return {
+      id: f.id || ('fn-' + ((product && product.id) || 'p') + '-' + ((index || 0) + 1)),
+      name: name || '未命名功能',
+      metric: metric || bucket.metric,
+      target: target,
+      principle: principle || deriveFunctionPrinciple(product, ids, bucket, materials),
+      parts: ids.slice()
+    };
+  }
+
+  /* 补全 product.functions；不修改原对象 */
+  function normalizeFunctions(product, materials) {
+    const list = product && Array.isArray(product.functions) ? product.functions : [];
+    return list.map(function (fn, i) { return normalizeFunction(product, fn, i, materials); });
+  }
+
+  /* 从分组一键生成功能骨架（metric / principle 按模块桶与部件自动补全） */
+  function suggestFunctions(product, materials) {
+    const comps = (product && product.components) || [];
+    const groups = comps.filter(function (c) { return c.kind === 'group'; });
     return groups.map(function (g, i) {
-      const parts = ((product && product.components) || []).filter(function (c) {
+      const parts = comps.filter(function (c) {
         return c.kind === 'part' && (c.parentId || '') === g.id;
       }).map(function (c) { return c.id; });
+      const bucket = moduleBucket(g.name);
       return {
         id: 'fn-' + ((product && product.id) || 'p') + '-' + (i + 1),
         name: g.name,
-        metric: '',
+        metric: bucket.metric,
         target: '',
-        parts: parts,
-        principle: ''
+        principle: deriveFunctionPrinciple(product, parts, bucket, materials),
+        parts: parts
       };
     });
   }
@@ -733,27 +801,28 @@
 
   /* ---------- P1：功能模块 / 成本 roll-up / 竞品逐层对比 ---------- */
   const MODULE_BUCKETS = [
-    { key: 'drive', label: '驱动与传动', kws: ['驱动', '传动', '动力', '电机', '马达', '电控', '飞轮', '皮带', '链条'] },
-    { key: 'motion', label: '运动与阻尼', kws: ['行走', '跑台', '减震', '缓冲', '阻力', '跑带', '跑板'] },
-    { key: 'control', label: '控制与人机', kws: ['操控', '控制', '电子', '人机', '显示', '仪表', '按键', '遥控', '传感', '外设', '交互'] },
-    { key: 'fold', label: '折叠与收纳', kws: ['折叠', '收纳', '锁扣', '铰链'] },
-    { key: 'frame', label: '骨架与承重', kws: ['机架', '车架', '框架', '机身', '管件', '床板', '层板', '网片', '骨架', '结构', '支撑', '底座', '脚管', '立柱', '横梁'] },
-    { key: 'comfort', label: '乘坐与软性件', kws: ['乘坐', '坐垫', '座椅', '扶手', '靠背', '泡棉', '软性'] },
-    { key: 'safety', label: '安全与保护', kws: ['安全', '刹车', '锁', '保护', '断电'] },
-    { key: 'hardware', label: '五金与紧固', kws: ['五金', '配件', '紧固', '螺丝', '螺栓'] },
-    { key: 'appearance', label: '表面与外观', kws: ['表面', '外观', '喷涂', '饰', '罩', '外壳'] },
-    { key: 'pack', label: '包装与物流', kws: ['包装', '耗材', '纸箱', '说明', '内衬', '物流'] }
+    { key: 'drive', label: '驱动与传动', kws: ['驱动', '传动', '动力', '电机', '马达', '电控', '飞轮', '皮带', '链条'], metric: '输出功率 / 传动效率', principle: '动力经电机与传动件传递到执行端，重点关注效率、噪音与过载保护' },
+    { key: 'motion', label: '运动与阻尼', kws: ['行走', '跑台', '减震', '缓冲', '阻力', '跑带', '跑板'], metric: '行程 / 速度 / 减震与阻力效果', principle: '由运动副与缓冲/阻尼件组成运动链，在顺畅、静音与支撑感之间取舍' },
+    { key: 'control', label: '控制与人机', kws: ['操控', '控制', '电子', '人机', '显示', '仪表', '按键', '遥控', '传感', '外设', '交互'], metric: '操作响应 / 交互便利性', principle: '控制板、显示与按键/遥控构成人机闭环，关注响应速度与误操作防护' },
+    { key: 'fold', label: '折叠与收纳', kws: ['折叠', '收纳', '锁扣', '铰链'], metric: '折叠后体积 / 展开耗时', principle: '用铰链、锁扣改变结构形态，以少量刚度换取收纳体积' },
+    { key: 'frame', label: '骨架与承重', kws: ['机架', '车架', '框架', '机身', '管件', '床板', '层板', '网片', '骨架', '结构', '支撑', '底座', '脚管', '立柱', '横梁'], metric: '承载能力 / 结构刚度', principle: '机架、管件与支撑件构成主要载荷路径，优先保证强度与稳定性' },
+    { key: 'comfort', label: '乘坐与软性件', kws: ['乘坐', '坐垫', '座椅', '扶手', '靠背', '泡棉', '软性'], metric: '接触舒适度 / 调节范围', principle: '软垫、靠背等接触件贴合人体，在包裹感与支撑性之间取舍' },
+    { key: 'safety', label: '安全与保护', kws: ['安全', '刹车', '锁', '保护', '断电'], metric: '保护响应 / 防护等级', principle: '刹车、锁止与断电保护构成安全冗余，异常时优先切断动力' },
+    { key: 'hardware', label: '五金与紧固', kws: ['五金', '配件', '紧固', '螺丝', '螺栓'], metric: '连接强度 / 防松与防锈', principle: '以标准五金与紧固件连接各总成，便于装配、维修与更换' },
+    { key: 'appearance', label: '表面与外观', kws: ['表面', '外观', '喷涂', '饰', '罩', '外壳'], metric: '表面耐候 / 外观一致性', principle: '通过喷涂、饰罩等外观件统一质感与耐候，同时控制成本' },
+    { key: 'pack', label: '包装与物流', kws: ['包装', '耗材', '纸箱', '说明', '内衬', '物流'], metric: '包装防护 / 包装体积', principle: '纸箱、内衬与说明书完成运输防护与交付说明，兼顾体积与成本' }
   ];
+  const OTHER_BUCKET = { key: 'other', label: '其他', metric: '功能指标（待补充）', principle: '按分组派生的功能模块，具体设计原理待补充' };
 
   function moduleBucket(name) {
     const s = String(name || '');
     for (var i = 0; i < MODULE_BUCKETS.length; i += 1) {
       var b = MODULE_BUCKETS[i];
       for (var j = 0; j < b.kws.length; j += 1) {
-        if (s.indexOf(b.kws[j]) >= 0) return { key: b.key, label: b.label };
+        if (s.indexOf(b.kws[j]) >= 0) return { key: b.key, label: b.label, metric: b.metric, principle: b.principle };
       }
     }
-    return { key: 'other', label: '其他' };
+    return { key: OTHER_BUCKET.key, label: OTHER_BUCKET.label, metric: OTHER_BUCKET.metric, principle: OTHER_BUCKET.principle };
   }
 
   /* 产品模块 = 已建功能；没有就按分组生成。每个模块带部件、成本与结构/材料/工艺明细 */
@@ -763,9 +832,9 @@
     (materials || []).forEach(function (m) { matById[m.id] = m; });
     const partById = {};
     (product.components || []).forEach(function (c) { partById[c.id] = c; });
-    let fns = (product.functions || []).slice();
+    let fns = normalizeFunctions(product, materials);
     let derived = false;
-    if (!fns.length) { fns = suggestFunctions(product); derived = true; }
+    if (!fns.length) { fns = suggestFunctions(product, materials); derived = true; }
     return fns.map(function (fn, idx) {
       const parts = (fn.parts || []).map(function (pid) {
         const c = partById[pid];
@@ -986,6 +1055,8 @@
     partCost: partCost,
     functionCost: functionCost,
     checklistProgress: checklistProgress,
+    normalizeFunction: normalizeFunction,
+    normalizeFunctions: normalizeFunctions,
     suggestFunctions: suggestFunctions,
     MODULE_BUCKETS: MODULE_BUCKETS,
     moduleBucket: moduleBucket,

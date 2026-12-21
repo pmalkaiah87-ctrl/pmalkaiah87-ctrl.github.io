@@ -733,6 +733,41 @@
     return '<svg class="radar" viewBox="0 0 240 232" role="img" aria-label="材料八维雷达图">' + ringPolys + axes + poly + dots + labels + '</svg>';
   }
 
+  function standardsBlock(m) {
+    const list = (root.TD_STANDARDS_BY_MATERIAL || {})[m.id];
+    if (!list || !list.length) return '';
+    const cards = list.map(function (g) {
+      const props = (g.properties || []).map(function (p) {
+        let range;
+        if (p.typical != null) range = '典型值 ≈ ' + p.typical;
+        else if (p.min != null && p.max != null) range = p.min + '–' + p.max;
+        else if (p.min != null) range = '≥ ' + p.min;
+        else range = '≤ ' + p.max;
+        return '<div class="std-prop"><span>' + esc(p.label) + (p.condition ? '（' + esc(p.condition) + '）' : '') + '</span><b>' + esc(range + ' ' + p.unit) + '</b></div>';
+      }).join('');
+      const evidence = (g.evidence || []).map(function (e) {
+        return '<a href="' + esc(e.url) + '" target="_blank" rel="noopener noreferrer">' + esc(e.title) + '</a>';
+      }).join(' · ');
+      const basisChip = g.basisLabel ? '<span class="chip ghost" title="数据依据类型">' + esc(g.basisLabel) + '</span>' : '';
+      const standardLink = g.standard
+        ? '<a class="chip link" href="' + esc(g.standard.openstdUrl) + '" target="_blank" rel="noopener noreferrer" title="在国家标准全文公开系统检索">' + esc(g.standard.code) + ' ↗</a>'
+        : '<span class="chip ghost" title="公开物性表/供应商资料">企业物性表</span>';
+      const standardMeta = g.standard
+        ? esc(g.standard.title) + ' · ' + esc(g.standard.status)
+        : '公开物性表（非国家标准限值）';
+      return '<div class="std-item">' +
+        '<div class="std-head"><b>' + esc(g.name) + '</b>' + basisChip + standardLink + '</div>' +
+        '<div class="std-meta">' + standardMeta + (g.condition ? ' · ' + esc(g.condition) : '') + '</div>' +
+        '<div class="std-props">' + props + '</div>' +
+        (g.note ? '<p class="muted small std-note">' + esc(g.note) + '</p>' : '') +
+        (evidence ? '<div class="std-evidence">依据：' + evidence + '</div>' : '') +
+        '</div>';
+    }).join('');
+    const meta = root.TD_STANDARDS && root.TD_STANDARDS.meta;
+    return '<h4>牌号与力学性能<span class="muted small">（国家标准 / 公开解读 / 行业资料）</span></h4><div class="std-list">' + cards + '</div>' +
+      (meta && meta.disclaimer ? '<p class="muted small std-disclaimer">' + esc(meta.disclaimer) + '</p>' : '');
+  }
+
   function materialDrawer(state, m) {
     if (!m) return '';
     const bars = C.DIMS.map(function (d) {
@@ -747,6 +782,7 @@
       '<div class="drawer-body"><div class="radar-wrap">' + radarSvg(m) + '</div>' +
       '<div class="meta-chips"><span class="chip ghost">成本档：' + C.COST_TIER_LABEL[m.costTier] + '</span><span class="chip ghost">重量感：' + esc(m.weightFeel) + '</span></div>' +
       '<div class="bars">' + bars + '</div>' +
+      standardsBlock(m) +
       '<div class="two-col"><div><h4>优点</h4><ul>' + (m.pros || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div>' +
       '<div><h4>风险</h4><ul>' + (m.cons || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div></div>' +
       '<h4>工艺</h4><p class="muted small">' + (m.processes || []).map(esc).join('、') + '</p>' +

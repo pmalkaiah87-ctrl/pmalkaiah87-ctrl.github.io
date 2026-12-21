@@ -44,6 +44,17 @@
 
   function persist() { S.saveAll(state); }
 
+  /* 统一功能模型：每个产品都有 functions 数组，每个功能补齐 id/name/metric/target/principle/parts */
+  function normalizeStateFunctions() {
+    let changed = false;
+    state.products.forEach(function (p) {
+      if (!Array.isArray(p.functions)) { p.functions = []; changed = true; }
+      const next = C.normalizeFunctions(p, state.materials);
+      if (JSON.stringify(next) !== JSON.stringify(p.functions)) { p.functions = next; changed = true; }
+    });
+    return changed;
+  }
+
   function getProduct(id) {
     for (let i = 0; i < state.products.length; i += 1) if (state.products[i].id === id) return state.products[i];
     return null;
@@ -292,6 +303,7 @@
         specs: {},
         marketNotes: [],
         constraints: [],
+        functions: [],
         components: []
       }, data);
       state.products.push(product);
@@ -398,6 +410,7 @@
         if (!window.confirm('导入会覆盖当前产品、材料与方案，确定继续？')) return;
         state = { products: data.products, materials: data.materials, schemeSets: data.schemeSets, settings: C.normalizeSettings(data.settings || C.DEFAULT_SETTINGS) };
         C.applyEconomics(state.materials, state.products);
+        normalizeStateFunctions();
         persist();
         ui.selectedPart = null;
         ui.expanded = {};
@@ -447,6 +460,7 @@
       data.id = 'fn-' + Date.now().toString(36);
       product.functions.push(data);
     }
+    product.functions = C.normalizeFunctions(product, state.materials);
     persist();
     closeModal();
     render();
@@ -533,6 +547,7 @@
       specs: {},
       marketNotes: [],
       constraints: [],
+      functions: [],
       components: groups.concat(parts)
     };
     state.products.push(product);
@@ -874,7 +889,7 @@
       case 'fn-auto':
         if (!product) break;
         if ((product.functions || []).length && !window.confirm('已有功能，生成会覆盖，继续？')) break;
-        product.functions = C.suggestFunctions(product);
+        product.functions = C.suggestFunctions(product, state.materials);
         persist();
         render();
         toast('已按分组生成 ' + product.functions.length + ' 个功能');
@@ -1094,6 +1109,7 @@
         S.reset();
         state = seedState();
         C.applyEconomics(state.materials, state.products);
+        normalizeStateFunctions();
         persist();
         ui.selectedPart = null;
         ui.expanded = {};
@@ -1262,6 +1278,7 @@
     const imgs = window.TD_IMAGES || {};
     state.products.forEach(function (p) { if (!p.image && imgs[p.id]) p.image = imgs[p.id]; });
     C.applyEconomics(state.materials, state.products);
+    if (normalizeStateFunctions()) persist();
     Object.keys(state.schemeSets || {}).forEach(function (pid) {
       const p = getProduct(pid);
       const set = state.schemeSets[pid];
