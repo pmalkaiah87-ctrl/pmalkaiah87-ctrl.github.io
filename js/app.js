@@ -20,6 +20,7 @@
     sidebarOpen: {},
     selectedPart: null,
     prodView: 'structure',
+    diagramMode: 'part',
     wizardStep: 0,
     vsSelected: null,
     expanded: {},
@@ -871,7 +872,20 @@
         break;
       case 'mat-view': ui.matView = el.getAttribute('data-view'); render(); break;
       case 'model-tier': ui.modelTier = el.getAttribute('data-tier'); render(); break;
-      case 'prod-view': ui.prodView = el.getAttribute('data-view'); render(); break;
+      case 'diagram-mode': {
+        ui.diagramMode = el.getAttribute('data-mode') === 'module' ? 'module' : 'part';
+        render();
+        break;
+      }
+      case 'prod-view': {
+        ui.prodView = el.getAttribute('data-view');
+        render();
+        if (el.getAttribute('data-scroll') === '1') {
+          const tabsEl = document.querySelector('.view-tabs');
+          if (tabsEl && tabsEl.scrollIntoView) tabsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        break;
+      }
       case 'wizard-step': ui.wizardStep = Number(el.getAttribute('data-step')) || 0; render(); break;
       case 'wizard-save-step': saveWizardStep(); break;
       case 'vs-toggle': toggleVs(el.getAttribute('data-id')); break;
@@ -1090,6 +1104,30 @@
         ui.drawerMat = id;
         renderDrawer();
         break;
+      case 'diagram-part': {
+        ui.selectedPart = id;
+        ui.prodView = 'structure';
+        render();
+        toast('该部件尚未绑定材料，请在右侧选择材料');
+        break;
+      }
+      case 'diagram-download': {
+        const svg = document.getElementById('diagram-svg');
+        if (!svg) break;
+        const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
+        const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const pname = (product ? (product.name || product.id) : 'product').replace(/[\\/:*?"<>|]/g, '_');
+        a.href = url;
+        a.download = pname + '-拆解图.svg';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+        toast('已导出拆解图 SVG');
+        break;
+      }
       case 'close-drawer':
         ui.drawerMat = null;
         renderDrawer();

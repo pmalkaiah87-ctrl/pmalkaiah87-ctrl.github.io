@@ -280,6 +280,7 @@
       '<p class="sub">' + esc(p.brand || '') + ' · ' + esc(p.market || '') + ' · ' + esc(p.priceBand || '') + ' · ' + esc(p.positioning || '') + '</p></div>' +
       '<div class="actions">' +
       '<a class="btn primary" href="#/workshop/' + p.id + '">选配工坊</a>' +
+      '<button class="btn" data-action="prod-view" data-view="diagram" data-scroll="1">拆解图</button>' +
       '<a class="btn" href="#/model/' + p.id + '">产品模型</a>' +
       '<a class="btn" href="#/report/' + p.id + '">报告</a>' +
       '<button class="btn ghost" data-action="edit-product" data-id="' + p.id + '">编辑</button>' +
@@ -308,7 +309,8 @@
       '</div>' +
       channelPanel(state, p) +
       '<div class="view-tabs">' + viewTabs(ui.prodView || 'structure') + '</div>' +
-      (ui.prodView === 'function' ? functionPanel(state, ui, p) :
+      (ui.prodView === 'diagram' ? diagramPanel(state, ui, p) :
+        ui.prodView === 'function' ? functionPanel(state, ui, p) :
         ui.prodView === 'process' ? processPanel(state, ui, p) :
           ui.prodView === 'checklist' ? checklistPanel(state, ui, p) :
             ui.prodView === 'wizard' ? wizardPanel(state, ui, p) :
@@ -326,8 +328,41 @@
       '</div>';
   }
 
+  function diagramPanel(state, ui, p) {
+    const D = root.TDDiagram;
+    if (!D) return '<div class="empty big"><p>拆解图模块未加载。</p></div>';
+    const mode = ui && ui.diagramMode === 'module' ? 'module' : 'part';
+    const dg = D.build(p, state.materials, root.TD_STANDARDS_BY_MATERIAL || {}, { mode: mode });
+    const layers = dg.layers.map(function (l) {
+      return '<div class="dg-layer"><span class="dg-layer-label">' + esc(l.label) + '</span><b>' + l.count + '</b><em>' + esc(l.note || '') + '</em></div>';
+    }).join('<span class="dg-layer-arrow" aria-hidden="true">→</span>');
+    const legend = dg.families.map(function (f) {
+      return '<span class="dg-legend-item"><i style="background:' + f.style.stroke + '"></i>' + esc(f.family) + ' <em>' + f.count + '</em></span>';
+    }).join('');
+    const sub = mode === 'module'
+      ? '按功能模块分组爆炸展开，可切换到配件视图'
+      : '按配件逐个展开：每个配件一张结构卡，逐层展示系统层、部件层与材料层';
+    const hint = mode === 'module'
+      ? '点击任意零部件或其标注，查看对应材料的牌号与力学性能。当前为「按功能模块」视图，可切换为「按配件逐个展开」。'
+      : '点击任意配件卡，查看对应材料的牌号与力学性能。每张卡按 系统层 → 部件层 → 材料层 展开；拆解图会随产品清单与材料绑定自动更新，部署时同步导出每个产品一张 SVG。';
+    return '<section class="panel diagram-panel">' +
+      '<div class="panel-head diagram-head">' +
+      '<div><h3>产品拆解图</h3><p class="muted small">' + sub + '</p></div>' +
+      '<div class="actions"><div class="dg-modes" role="group" aria-label="拆解图组织方式">' +
+      '<button class="btn small' + (mode === 'part' ? ' primary' : '') + '" data-action="diagram-mode" data-mode="part">按配件逐个展开</button>' +
+      '<button class="btn small' + (mode === 'module' ? ' primary' : '') + '" data-action="diagram-mode" data-mode="module">按功能模块</button>' +
+      '</div><span class="dg-auto-badge"><i></i>默认自动生成</span>' +
+      '<button class="btn small primary" data-action="diagram-download" data-id="' + esc(p.id) + '">下载 SVG</button></div></div>' +
+      '<div class="dg-layer-flow" aria-label="结构分层">' + layers + '</div>' +
+      (legend ? '<div class="dg-legend" aria-label="材料族图例">' + legend + '</div>' : '') +
+      '<div class="diagram-scroll">' + dg.svg + '</div>' +
+      '<p class="muted small diagram-hint">' + hint + '</p>' +
+      '</section>';
+  }
+
   function viewTabs(current) {
     const tabs = [
+      { key: 'diagram', label: '拆解图' },
       { key: 'structure', label: '结构拆解' },
       { key: 'function', label: '功能拆解' },
       { key: 'process', label: '材料工艺' },
